@@ -12,6 +12,24 @@ import type {
   WorldPinProjection,
 } from '../types/game';
 import { sfx } from '../utils/sound';
+import { CelArtPalette } from './celMaterials';
+import {
+  buildArenaRunnerRig,
+  buildBossCharacter,
+  buildHeroAndSkiff,
+  type ArenaRunnerRig,
+  type BossCharacterRig,
+  type HeroRiderRig,
+} from './characterBuilder';
+import {
+  buildFestiveBunting,
+  buildHarbourPierAndBoat,
+  buildIslandDecorCluster,
+  buildIslandPalm,
+  buildMarketStall,
+  buildWindfallCottage,
+  buildWindWakerTree,
+} from './propBuilder';
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -26,7 +44,7 @@ interface LandmarkRig {
   group: THREE.Group;
   accentLight: THREE.PointLight;
   beacon: THREE.Mesh;
-  bossGroup: THREE.Group;
+  bossRig: BossCharacterRig;
   conduitMesh: THREE.Mesh;
   lockGate?: THREE.Group;
   unlocked: boolean;
@@ -99,13 +117,8 @@ export class TokenCityEngine {
   private rafId = 0;
   private disposed = false;
 
-  // Shared Wind Waker cel assets
-  private toonGrad!: THREE.DataTexture;
-  private outlineMat!: THREE.MeshBasicMaterial;
-  private grassTex!: THREE.CanvasTexture;
-  private cobbleTex!: THREE.CanvasTexture;
-  private roofTex!: THREE.CanvasTexture;
-  private plasterTex!: THREE.CanvasTexture;
+  // Shared Wind Waker cel art palette & procedural textures
+  private art = new CelArtPalette();
   private oceanUniforms!: {
     uTime: { value: number };
     uDeepColor: { value: THREE.Color };
@@ -133,19 +146,15 @@ export class TokenCityEngine {
     phase: number;
   }[] = [];
   private buoys: { mesh: THREE.Object3D; phase: number }[] = [];
+  private boats: { mesh: THREE.Object3D; baseY: number; phase: number }[] = [];
   private trees: { mesh: THREE.Object3D; phase: number }[] = [];
   private landmarks: Record<EpisodeId, LandmarkRig> = {} as Record<EpisodeId, LandmarkRig>;
 
-  // Player Wind-Skiff Hover-Scooter (City mode)
-  private playerGroup = new THREE.Group();
-  private playerBody = new THREE.Group();
-  private playerJacketMat!: THREE.MeshToonMaterial;
-  private playerPennant: THREE.Mesh | null = null;
-  private frontWheel!: THREE.Mesh;
-  private rearWheel!: THREE.Mesh;
+  // Sculpted Wind Waker Hero + Sea-Drifter Scooter Rig (City mode)
+  private heroRig!: HeroRiderRig;
   private playerPos = new THREE.Vector3(0, 0, 9.8);
   private playerVel = new THREE.Vector3();
-  private playerYaw = Math.PI;
+  private playerYaw = 0.28; // Front 3/4 showcase pose facing the sunlit plaza & camera
   private playerJumpY = 0;
   private playerJumpVy = 0;
   private playerSquashY = 1;
@@ -158,10 +167,10 @@ export class TokenCityEngine {
   private hitStop = 0;
 
   // Camera smoothing & orbit
-  private camPos = new THREE.Vector3(0, 14.5, 25);
-  private camLook = new THREE.Vector3(0, 1.8, 6);
+  private camPos = new THREE.Vector3(0, 11.4, 23.2);
+  private camLook = new THREE.Vector3(0, 1.6, 8.6);
   private camYawOffset = 0;
-  private camZoom = 1.0;
+  private camZoom = 0.88;
   private draggingOrbit = false;
   private dragStartX = 0;
   private pointerDownPos = { x: 0, y: 0 };
@@ -192,12 +201,14 @@ export class TokenCityEngine {
   private hudEmitTimer = 0;
   private pinEmitTimer = 0;
 
-  // Arena runner avatar
-  private runnerGroup = new THREE.Group();
+  // Articulated Arena Runner avatar
+  private runnerRig!: ArenaRunnerRig;
   private runnerPos = new THREE.Vector3();
+  private runnerPrevPos = new THREE.Vector3();
   private runnerVel = new THREE.Vector3();
   private runnerOnGround = true;
   private runnerSquashY = 1;
+  private runnerStride = 0;
 
   // Arena 1 (Glitch Bridge) state
   private bridgeRows: BridgeRow[] = [];
@@ -276,7 +287,6 @@ export class TokenCityEngine {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    this.initCelAssets();
     this.buildSkyAndLighting();
 
     this.scene.add(this.cityGroup);
@@ -293,32 +303,7 @@ export class TokenCityEngine {
     this.animate();
   }
 
-  // ---------- WIND WAKER CEL-SHADING & TEXTURE HELPERS ----------
-
-  private initCelAssets() {
-    // 4-band crisp cel-shading gradient map (NearestFilter for authentic Wind Waker stepping)
-    const colors = new Uint8Array([
-      88, 96, 128, 255,   // Cool shadowed indigo tint
-      152, 162, 178, 255, // Mid-shadow
-      222, 224, 226, 255, // Bright lit surface
-      255, 255, 255, 255, // Sunlit highlight band
-    ]);
-    this.toonGrad = new THREE.DataTexture(colors, 4, 1, THREE.RGBAFormat);
-    this.toonGrad.minFilter = THREE.NearestFilter;
-    this.toonGrad.magFilter = THREE.NearestFilter;
-    this.toonGrad.generateMipmaps = false;
-    this.toonGrad.needsUpdate = true;
-
-    this.outlineMat = new THREE.MeshBasicMaterial({
-      color: 0x132338,
-      side: THREE.BackSide,
-    });
-
-    this.grassTex = this.createGrassTexture();
-    this.cobbleTex = this.createCobbleTexture();
-    this.roofTex = this.createTerracottaTexture();
-    this.plasterTex = this.createPlasterTexture();
-  }
+  // ---------- WIND WAKER CEL-SHADING DELEGATES ----------
 
   private toon(
     color: string | number,
@@ -329,137 +314,14 @@ export class TokenCityEngine {
       transparent?: boolean;
       opacity?: number;
       depthWrite?: boolean;
+      side?: THREE.Side;
     }
   ): THREE.MeshToonMaterial {
-    return new THREE.MeshToonMaterial({
-      color,
-      gradientMap: this.toonGrad,
-      map: opts?.map,
-      emissive: opts?.emissive !== undefined ? new THREE.Color(opts.emissive) : undefined,
-      emissiveIntensity: opts?.emissiveIntensity ?? 0,
-      transparent: opts?.transparent ?? false,
-      opacity: opts?.opacity ?? 1,
-      depthWrite: opts?.depthWrite ?? true,
-    });
+    return this.art.toon(color, opts);
   }
 
-  private addOutline(mesh: THREE.Mesh, scale = 1.055): THREE.Mesh {
-    const out = new THREE.Mesh(mesh.geometry, this.outlineMat);
-    out.scale.setScalar(scale);
-    mesh.add(out);
-    return mesh;
-  }
-
-  private createGrassTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#5eb84d';
-    ctx.fillRect(0, 0, 256, 256);
-
-    // Painterly sunlit Wind Waker meadow strokes
-    for (let i = 0; i < 160; i++) {
-      const x = Math.random() * 256;
-      const y = Math.random() * 256;
-      const len = 10 + Math.random() * 18;
-      ctx.strokeStyle = i % 3 === 0 ? '#7ad45d' : '#479c3f';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x + 4, y - len * 0.6, x + 7, y - len);
-      ctx.stroke();
-    }
-    // Tiny warm white/yellow island wildflowers
-    for (let i = 0; i < 26; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#fff6c2' : '#ffd24c';
-      ctx.beginPath();
-      ctx.arc(Math.random() * 256, Math.random() * 256, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(4, 4);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  private createCobbleTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#cbb389';
-    ctx.fillRect(0, 0, 256, 256);
-
-    const tones = ['#f5e7c8', '#edd9b3', '#e4cca0', '#f7ecd3'];
-    const rows = 8;
-    const rh = 256 / rows;
-    for (let r = 0; r < rows; r++) {
-      const offset = (r % 2) * 20;
-      for (let col = -1; col < 7; col++) {
-        const x = col * 42 + offset;
-        const y = r * rh;
-        ctx.fillStyle = tones[(r * 3 + col + 8) % tones.length];
-        ctx.fillRect(x + 2, y + 2, 38, rh - 4);
-        ctx.strokeStyle = 'rgba(42, 54, 68, 0.25)';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x + 2, y + 2, 38, rh - 4);
-      }
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(6, 6);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  private createTerracottaTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#d9532f';
-    ctx.fillRect(0, 0, 256, 256);
-
-    for (let y = 0; y < 256; y += 28) {
-      for (let x = 0; x < 256; x += 32) {
-        const ox = ((y / 28) % 2) * 16;
-        ctx.fillStyle = (x + y) % 64 === 0 ? '#eb6c44' : '#c94322';
-        ctx.beginPath();
-        ctx.arc(x + ox, y + 14, 15, 0, Math.PI);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(19, 35, 56, 0.35)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 2);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  private createPlasterTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#faf0d7';
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 80; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.35)' : 'rgba(216,192,148,0.22)';
-      ctx.fillRect(Math.random() * 256, Math.random() * 256, 24 + Math.random() * 34, 8 + Math.random() * 14);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+  private addOutline<T extends THREE.Mesh>(mesh: T, scale = 1.055): T {
+    return this.art.outline(mesh, scale);
   }
 
   private addTrauma(amount: number) {
@@ -473,8 +335,8 @@ export class TokenCityEngine {
   // ---------- PUBLIC API ----------
 
   public setAccentColor(hex: string) {
-    if (this.playerJacketMat) {
-      this.playerJacketMat.color.set(hex);
+    if (this.heroRig) {
+      this.heroRig.jacketMat.color.set(hex);
     }
   }
 
@@ -599,11 +461,13 @@ export class TokenCityEngine {
     this.arenaGroup.visible = true;
     this.clearArenaObjects();
 
-    this.arenaGroup.add(this.runnerGroup);
+    this.arenaGroup.add(this.runnerRig.root);
     this.runnerPos.set(0, 0, 0);
+    this.runnerPrevPos.set(0, 0, 0);
     this.runnerVel.set(0, 0, 0);
     this.runnerOnGround = true;
     this.runnerSquashY = 1;
+    this.runnerStride = 0;
 
     if (episodeId === 'l0-what-is-an-llm') this.setupBridgeArena();
     else if (episodeId === 'l0-tokens') this.setupFactoryArena();
@@ -806,8 +670,8 @@ export class TokenCityEngine {
     // 2. Stepped Warm Sandstone Island Base + Lush Grass Meadow + Cobble Avenues
     const cliffMat = this.toon('#c79f67');
     const beachMat = this.toon('#f5dda0');
-    const cobbleMat = this.toon('#fff5e0', { map: this.cobbleTex });
-    const grassMat = this.toon('#ffffff', { map: this.grassTex });
+    const cobbleMat = this.toon('#fff5e0', { map: this.art.cobbleTex });
+    const grassMat = this.toon('#ffffff', { map: this.art.grassTex });
     const rimRedMat = this.toon('#e2542b');
     const goldMat = this.toon('#f4b829', { emissive: '#e59d14', emissiveIntensity: 0.2 });
 
@@ -877,7 +741,7 @@ export class TokenCityEngine {
     // Tapered Windfall-style striped stone lighthouse tower
     const towerLower = new THREE.Mesh(
       new THREE.CylinderGeometry(1.55, 2.05, 3.6, 12),
-      this.toon('#fbf2dc', { map: this.plasterTex })
+      this.toon('#fbf2dc', { map: this.art.plasterTex })
     );
     towerLower.position.y = 2.35;
     towerLower.castShadow = true;
@@ -971,8 +835,6 @@ export class TokenCityEngine {
 
   private buildCoastalVillages() {
     const roofColors = ['#d9532f', '#199a62', '#1274b8', '#e59d14'];
-    const trimMat = this.toon('#6e4425');
-    const windowMat = this.toon('#ffe994', { emissive: '#ffbf36', emissiveIntensity: 0.7 });
 
     const clusters = [
       { cx: -11.5, cz: 11.5 },
@@ -984,74 +846,43 @@ export class TokenCityEngine {
     clusters.forEach((c, idx) => {
       // Sunlit raised garden mound
       const mound = new THREE.Mesh(
-        new THREE.CylinderGeometry(6.3, 6.9, 0.42, 12),
-        this.toon('#ffffff', { map: this.grassTex })
+        new THREE.CylinderGeometry(6.3, 6.9, 0.42, 14),
+        this.toon('#ffffff', { map: this.art.grassTex })
       );
       mound.position.set(c.cx, 0.16, c.cz);
       mound.receiveShadow = true;
       this.cityGroup.add(mound);
 
-      // 2 Windfall-style Mediterranean coastal cottages per quadrant
+      // 2 Handcrafted Windfall-style Mediterranean cottages per quadrant
       for (let b = 0; b < 2; b++) {
-        const bw = b === 0 ? 3.5 : 2.6;
-        const bd = b === 0 ? 3.2 : 2.5;
-        const bh = b === 0 ? 3.0 + (idx % 2) * 0.7 : 2.25;
+        const bw = b === 0 ? 3.5 : 2.65;
+        const bd = b === 0 ? 3.2 : 2.55;
+        const bh = b === 0 ? 3.0 + (idx % 2) * 0.65 : 2.3;
         const bx = c.cx + (b === 0 ? -1.4 : 2.0) * (c.cx < 0 ? 1 : -1);
         const bz = c.cz + (b === 0 ? -1.2 : 1.9) * (c.cz < 0 ? 1 : -1);
 
-        const house = new THREE.Group();
-        house.position.set(bx, 0.35, bz);
-        house.rotation.y = (idx * 0.5 + b * 0.9) * Math.PI * 0.25;
-
-        // Warm plaster cottage walls
-        const body = new THREE.Mesh(
-          new THREE.BoxGeometry(bw, bh, bd),
-          this.toon('#fff6df', { map: this.plasterTex })
-        );
-        body.position.y = bh / 2;
-        body.castShadow = true;
-        body.receiveShadow = true;
-        this.addOutline(body, 1.04);
-        house.add(body);
-
-        // Timber foundation plinth
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.16, 0.42, bd + 0.16), trimMat);
-        plinth.position.y = 0.21;
-        house.add(plinth);
-
-        // Pitched pyramidal Wind Waker terracotta/emerald roof
-        const roof = new THREE.Mesh(
-          new THREE.ConeGeometry(Math.max(bw, bd) * 0.84, 1.85, 4),
-          this.toon(roofColors[(idx + b) % roofColors.length], {
-            map: (idx + b) % 2 === 0 ? this.roofTex : undefined,
-          })
-        );
-        roof.position.y = bh + 0.9;
-        roof.rotation.y = Math.PI / 4;
-        roof.castShadow = true;
-        this.addOutline(roof, 1.05);
-        house.add(roof);
-
-        // Warm glowing cottage windows & timber door
-        const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.12), windowMat);
-        win1.position.set(-bw * 0.22, bh * 0.58, bd / 2 + 0.03);
-        const win2 = win1.clone();
-        win2.position.x = bw * 0.22;
-        const door = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.25, 0.14), trimMat);
-        door.position.set(0, 0.68, bd / 2 + 0.03);
-        house.add(win1, win2, door);
-
+        const roofColor = roofColors[(idx + b) % roofColors.length];
+        const house = buildWindfallCottage(this.art, bw, bh, bd, roofColor, (idx + b) % 2 === 0);
+        house.position.set(bx, 0.32, bz);
+        // Face cottages cheerfully inward toward the avenues & plaza
+        house.rotation.y = Math.atan2(-bx, -bz) + (b === 0 ? 0.18 : -0.22);
         this.cityGroup.add(house);
       }
 
-      // Stylized Wind Waker swirl trees & island palms
+      // Sculpted island boulders, berry bushes & BPE crates tucked beside the village
+      const decor = buildIslandDecorCluster(this.art);
+      decor.position.set(c.cx + (c.cx < 0 ? 3.2 : -3.2), 0.34, c.cz + (c.cz < 0 ? -2.9 : 2.9));
+      decor.rotation.y = idx * 1.1;
+      this.cityGroup.add(decor);
+
+      // Stylized Wind Waker swirl trees & coconut island palms
       const treeOffsets = [
         [3.6, -3.3],
         [-3.5, 3.5],
         [3.6, 3.2],
       ];
       treeOffsets.forEach(([ox, oz], ti) => {
-        const tree = ti === 0 ? this.createIslandPalm() : this.createWindWakerTree();
+        const tree = ti === 0 ? buildIslandPalm(this.art) : buildWindWakerTree(this.art);
         tree.position.set(c.cx + ox, 0.34, c.cz + oz);
         tree.scale.setScalar(0.88 + ((idx + ti) % 3) * 0.14);
         this.cityGroup.add(tree);
@@ -1059,8 +890,30 @@ export class TokenCityEngine {
       });
     });
 
-    // Warm coastal harbour lanterns along the main avenues
-    const lampSpots = [
+    // Two colorful striped coastal Market Stalls flanking the sunlit South Avenue plaza!
+    const stallL = buildMarketStall(this.art, true);
+    stallL.position.set(-5.3, 0.08, 7.6);
+    stallL.rotation.y = Math.PI * 0.44;
+    this.cityGroup.add(stallL);
+
+    const stallR = buildMarketStall(this.art, false);
+    stallR.position.set(5.3, 0.08, 7.6);
+    stallR.rotation.y = -Math.PI * 0.44;
+    this.cityGroup.add(stallR);
+
+    // Two wooden Harbour Piers with moored red-sailed Wind Waker boats jutting into the sea!
+    const pierSpecs: [number, number][] = [
+      [19.0, 19.0],
+      [-19.0, 19.0],
+    ];
+    pierSpecs.forEach(([px, pz], idx) => {
+      const { pier, boat } = buildHarbourPierAndBoat(this.art, px, pz, Math.atan2(px, pz));
+      this.cityGroup.add(pier);
+      this.boats.push({ mesh: boat, baseY: boat.position.y, phase: idx * 1.7 });
+    });
+
+    // Warm coastal harbour lanterns along the main avenues + festive overhead bunting!
+    const lampSpots: [number, number][] = [
       [-3.5, 9.6], [3.5, 9.6], [-3.5, -9.6], [3.5, -9.6],
       [-9.6, 3.5], [9.6, 3.5], [-9.6, -3.5], [9.6, -3.5],
     ];
@@ -1080,116 +933,22 @@ export class TokenCityEngine {
       globe.position.set(lx, 3.22, lz);
       this.cityGroup.add(globe);
     });
-  }
 
-  private createWindWakerTree(): THREE.Group {
-    const g = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.28, 1.6, 7), this.toon('#7d502d'));
-    trunk.position.y = 0.8;
-    trunk.castShadow = true;
-    this.addOutline(trunk, 1.07);
-    g.add(trunk);
-
-    const leafColors = ['#2ea355', '#42bd5e', '#65d468'];
-    const puffs = [
-      { x: 0, y: 2.05, z: 0, r: 1.12 },
-      { x: 0.62, y: 2.45, z: 0.25, r: 0.72 },
-      { x: -0.58, y: 2.5, z: -0.25, r: 0.68 },
-      { x: 0, y: 2.95, z: 0, r: 0.65 },
+    // Festive Windfall bunting strung overhead across all 4 avenues!
+    const buntingPairs: [[number, number], [number, number]][] = [
+      [[-3.5, 9.6], [3.5, 9.6]],
+      [[-3.5, -9.6], [3.5, -9.6]],
+      [[-9.6, 3.5], [-9.6, -3.5]],
+      [[9.6, 3.5], [9.6, -3.5]],
     ];
-    puffs.forEach((p, i) => {
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(p.r, 1), this.toon(leafColors[i % 3]));
-      crown.position.set(p.x, p.y, p.z);
-      crown.castShadow = true;
-      this.addOutline(crown, 1.06);
-      g.add(crown);
+    buntingPairs.forEach(([[x1, z1], [x2, z2]]) => {
+      const b = buildFestiveBunting(
+        this.art,
+        new THREE.Vector3(x1, 3.28, z1),
+        new THREE.Vector3(x2, 3.28, z2)
+      );
+      this.cityGroup.add(b);
     });
-    return g;
-  }
-
-  private createIslandPalm(): THREE.Group {
-    const g = new THREE.Group();
-    const segMat = this.toon('#8c5d33');
-    for (let i = 0; i < 4; i++) {
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.14 - i * 0.015, 0.19 - i * 0.015, 0.85, 7), segMat);
-      seg.position.set(i * 0.14, 0.42 + i * 0.78, 0);
-      seg.rotation.z = -0.14 - i * 0.04;
-      seg.castShadow = true;
-      g.add(seg);
-    }
-    const frondMat = this.toon('#34b55c');
-    for (let f = 0; f < 5; f++) {
-      const ang = (f / 5) * Math.PI * 2;
-      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.9, 5), frondMat);
-      frond.position.set(0.45 + Math.cos(ang) * 0.75, 3.2, Math.sin(ang) * 0.75);
-      frond.rotation.z = -Math.PI * 0.42;
-      frond.rotation.y = -ang;
-      frond.castShadow = true;
-      g.add(frond);
-    }
-    return g;
-  }
-
-  private createBossCharacter(accentHex: string, prop: 'dice' | 'scanner' | 'chai' | 'visor'): THREE.Group {
-    const g = new THREE.Group();
-    const skinMat = this.toon('#e8b288');
-    const coatMat = this.toon(accentHex);
-    const darkMat = this.toon('#182a3d');
-
-    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.45, 6, 8), darkMat);
-    legL.position.set(-0.22, 0.45, 0);
-    legL.castShadow = true;
-    const legR = legL.clone();
-    legR.position.x = 0.22;
-    g.add(legL, legR);
-
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.5, 1.1, 10), coatMat);
-    torso.position.y = 1.3;
-    torso.castShadow = true;
-    this.addOutline(torso, 1.07);
-    g.add(torso);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 14), skinMat);
-    head.position.y = 2.18;
-    head.castShadow = true;
-    this.addOutline(head, 1.07);
-    g.add(head);
-
-    if (prop === 'dice') {
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.24), darkMat);
-      visor.position.set(0, 2.24, 0.26);
-      g.add(visor);
-      const die = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), this.toon('#fff9eb'));
-      die.position.set(0.75, 1.62, 0.25);
-      die.rotation.set(0.5, 0.6, 0.2);
-      this.addOutline(die, 1.08);
-      g.add(die);
-    } else if (prop === 'scanner') {
-      const helmet = new THREE.Mesh(
-        new THREE.SphereGeometry(0.42, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-        this.toon('#f4b829')
-      );
-      helmet.position.y = 2.22;
-      this.addOutline(helmet, 1.06);
-      g.add(helmet);
-    } else if (prop === 'chai') {
-      const blindfold = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.4, 0.4, 0.16, 16),
-        this.toon('#fff5df')
-      );
-      blindfold.position.y = 2.2;
-      g.add(blindfold);
-    } else if (prop === 'visor') {
-      const holo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.4, 0.06, 8, 24, Math.PI),
-        this.toon('#c294ff', { emissive: '#9454f5', emissiveIntensity: 1.1 })
-      );
-      holo.position.set(0, 2.2, 0.08);
-      holo.rotation.x = Math.PI / 2;
-      g.add(holo);
-    }
-
-    return g;
   }
 
   /** Physical Wind Waker Red-Gold Seal Gate that stands in front of locked episodes (E2, E3, E4) */
@@ -1232,7 +991,7 @@ export class TokenCityEngine {
       // Sunlit sandstone boss plaza stage
       const pad = new THREE.Mesh(
         new THREE.CylinderGeometry(4.5, 4.9, 0.3, 28),
-        this.toon('#fbf0d6', { map: this.cobbleTex })
+        this.toon('#fbf0d6', { map: this.art.cobbleTex })
       );
       pad.position.y = 0.14;
       pad.receiveShadow = true;
@@ -1279,11 +1038,22 @@ export class TokenCityEngine {
         group.add(lockGate);
       }
 
+      const bossKind =
+        id === 'l0-what-is-an-llm'
+          ? 'rajan'
+          : id === 'l0-tokens'
+            ? 'maya'
+            : id === 'l0-embeddings'
+              ? 'kabir'
+              : 'meera';
+      const bossRig = buildBossCharacter(this.art, bossKind, ep.accentHex);
+      bossRig.group.scale.setScalar(1.12);
+
       const rig: LandmarkRig = {
         group,
         accentLight,
         beacon,
-        bossGroup: new THREE.Group(),
+        bossRig,
         conduitMesh,
         lockGate,
         unlocked: false,
@@ -1308,7 +1078,7 @@ export class TokenCityEngine {
 
         const booth = new THREE.Mesh(
           new THREE.BoxGeometry(2.2, 2.35, 1.9),
-          this.toon('#fff5dc', { map: this.plasterTex })
+          this.toon('#fff5dc', { map: this.art.plasterTex })
         );
         booth.position.set(-3.1, 1.3, 0.6);
         booth.castShadow = true;
@@ -1325,23 +1095,23 @@ export class TokenCityEngine {
 
         const totem = new THREE.Group();
         totem.position.set(0, 9.2, 3.4);
-        const ico = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(1.22, 0),
-          this.toon('#fff9ec', { emissive: '#e2542b', emissiveIntensity: 0.3 })
+        const giantDie = new THREE.Mesh(
+          new THREE.BoxGeometry(1.68, 1.68, 1.68),
+          this.toon('#ffffff', { map: this.art.dieTex, emissive: '#e2542b', emissiveIntensity: 0.16 })
         );
-        ico.castShadow = true;
-        this.addOutline(ico, 1.06);
+        giantDie.castShadow = true;
+        this.addOutline(giantDie, 1.055);
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(1.8, 0.1, 10, 36),
-          this.toon('#f4b829', { emissive: '#f4b829', emissiveIntensity: 0.45 })
+          new THREE.TorusGeometry(1.88, 0.11, 10, 36),
+          this.toon('#f4b829', { emissive: '#f4b829', emissiveIntensity: 0.48 })
         );
-        totem.add(ico, ring);
+        totem.add(giantDie, ring);
         group.add(totem);
         rig.diceTotem = totem;
 
-        rig.bossGroup = this.createBossCharacter(ep.accentHex, 'dice');
-        rig.bossGroup.position.set(-1.3, 0.28, -0.5);
-        group.add(rig.bossGroup);
+        rig.bossRig.group.position.set(-1.3, 0.28, -0.5);
+        rig.bossRig.group.rotation.y = Math.PI; // Facing north toward incoming hero!
+        group.add(rig.bossRig.group);
       } else if (id === 'l0-tokens') {
         // WEST DOCKS: Maya's Emerald Harbour Crane + BPE Crates + Sail Cargo Boat
         const craneMat = this.toon('#199a62');
@@ -1363,7 +1133,7 @@ export class TokenCityEngine {
         hookGroup.position.set(5.3, -1.6, 0);
         const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.8, 6), this.toon('#182a3d'));
         cable.position.y = 0.8;
-        const hangingCrate = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.05, 1.35), this.toon('#e2542b'));
+        const hangingCrate = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.05, 1.35), this.toon('#ff8f6b', { map: this.art.crateTex }));
         hangingCrate.position.y = -0.6;
         hangingCrate.castShadow = true;
         this.addOutline(hangingCrate, 1.06);
@@ -1373,14 +1143,17 @@ export class TokenCityEngine {
         rig.craneBoom = boomPivot;
         rig.craneHook = hookGroup;
 
-        const crateColors = ['#199a62', '#f4b829', '#1274b8', '#e2542b'];
+        const crateColors = ['#7be0a8', '#ffe182', '#82d0ff', '#ff9878'];
         [
           [-3.2, 0.78, 2.2],
           [-3.2, 0.78, 0.6],
           [-3.2, 1.98, 1.4],
           [-1.5, 0.68, 2.9],
         ].forEach(([cx, cy, cz], i) => {
-          const box = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.15, 1.35), this.toon(crateColors[i % 4]));
+          const box = new THREE.Mesh(
+            new THREE.BoxGeometry(1.55, 1.15, 1.35),
+            this.toon(crateColors[i % 4], { map: this.art.crateTex })
+          );
           box.position.set(cx, cy, cz);
           box.castShadow = true;
           this.addOutline(box, 1.06);
@@ -1402,14 +1175,14 @@ export class TokenCityEngine {
         group.add(barge);
         rig.barge = barge;
 
-        rig.bossGroup = this.createBossCharacter(ep.accentHex, 'scanner');
-        rig.bossGroup.position.set(1.2, 0.28, -0.5);
-        group.add(rig.bossGroup);
+        rig.bossRig.group.position.set(1.2, 0.28, -0.5);
+        rig.bossRig.group.rotation.y = Math.PI * 0.5;
+        group.add(rig.bossRig.group);
       } else if (id === 'l0-embeddings') {
         // EAST PIER: Kabir's Chai Pavilion + Swaying Lanterns + Floating Vector Islands
         const kiosk = new THREE.Mesh(
           new THREE.BoxGeometry(2.9, 2.3, 2.7),
-          this.toon('#fbf0d6', { map: this.plasterTex })
+          this.toon('#fbf0d6', { map: this.art.plasterTex })
         );
         kiosk.position.set(3.2, 1.35, 1.6);
         kiosk.castShadow = true;
@@ -1464,9 +1237,9 @@ export class TokenCityEngine {
         group.add(fogRing);
         rig.fogRing = fogRing;
 
-        rig.bossGroup = this.createBossCharacter(ep.accentHex, 'chai');
-        rig.bossGroup.position.set(-1.1, 0.28, -0.5);
-        group.add(rig.bossGroup);
+        rig.bossRig.group.position.set(-1.1, 0.28, -0.5);
+        rig.bossRig.group.rotation.y = -Math.PI * 0.5;
+        group.add(rig.bossRig.group);
       } else if (id === 'l0-context-window') {
         // NORTH PLAZA: Meera's Violet Obsidian Citadel Spire + 8 Spinning Context Rings
         const spireBase = new THREE.Mesh(new THREE.BoxGeometry(5.0, 1.5, 5.0), this.toon('#223247'));
@@ -1493,9 +1266,8 @@ export class TokenCityEngine {
           rig.contextRings.push(ring);
         }
 
-        rig.bossGroup = this.createBossCharacter(ep.accentHex, 'visor');
-        rig.bossGroup.position.set(1.3, 0.28, 1.0);
-        group.add(rig.bossGroup);
+        rig.bossRig.group.position.set(1.3, 0.28, 1.0);
+        group.add(rig.bossRig.group);
       }
 
       this.cityGroup.add(group);
@@ -1616,112 +1388,17 @@ export class TokenCityEngine {
     }
   }
 
-  // ---------- PLAYER WIND-SKIFF SCOOTER & ARENA RUNNER ----------
+  // ---------- SCULPTED WIND WAKER HERO, SEA-DRIFTER SCOOTER & ARENA RUNNER ----------
 
   private buildPlayerScooter() {
-    this.playerGroup.position.copy(this.playerPos);
-    this.playerGroup.add(this.playerBody);
-
-    const hullMat = this.toon('#fff5dc');
-    const woodMat = this.toon('#8c5328');
-    const trimMat = this.toon('#182a3d');
-    this.playerJacketMat = this.toon('#e2542b');
-
-    // Stylized Wind-Skiff chassis
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.28, 1.85), woodMat);
-    deck.position.set(0, 0.44, 0);
-    deck.castShadow = true;
-    this.addOutline(deck, 1.06);
-    this.playerBody.add(deck);
-
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.95, 0.38), hullMat);
-    nose.position.set(0, 0.92, 0.74);
-    nose.rotation.x = -0.2;
-    nose.castShadow = true;
-    this.addOutline(nose, 1.06);
-    this.playerBody.add(nose);
-
-    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.02, 8), trimMat);
-    handlebar.rotation.z = Math.PI / 2;
-    handlebar.position.set(0, 1.4, 0.65);
-    this.playerBody.add(handlebar);
-
-    // Warm glowing brass prow lantern
-    const headlamp = new THREE.Mesh(
-      new THREE.SphereGeometry(0.17, 10, 10),
-      this.toon('#fff6be', { emissive: '#ffbe2b', emissiveIntensity: 1.4 })
-    );
-    headlamp.position.set(0, 1.16, 0.96);
-    this.playerBody.add(headlamp);
-
-    // Fluttering red-gold sail pennant flag at the tail
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.3, 6), trimMat);
-    pole.position.set(0, 1.15, -0.88);
-    this.playerBody.add(pole);
-
-    const pennant = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.75, 4), this.toon('#f4b829'));
-    pennant.rotation.x = -Math.PI / 2;
-    pennant.position.set(0, 1.62, -1.22);
-    this.playerBody.add(pennant);
-    this.playerPennant = pennant;
-
-    // Chunky cartoon wheels
-    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.28, 12);
-    wheelGeo.rotateZ(Math.PI / 2);
-    const wheelMat = this.toon('#1b2a3c');
-    this.frontWheel = new THREE.Mesh(wheelGeo, wheelMat);
-    this.frontWheel.position.set(0, 0.34, 0.72);
-    this.frontWheel.castShadow = true;
-    this.rearWheel = new THREE.Mesh(wheelGeo, wheelMat);
-    this.rearWheel.position.set(0, 0.34, -0.68);
-    this.rearWheel.castShadow = true;
-    this.playerBody.add(this.frontWheel, this.rearWheel);
-
-    // Adventurer Rider with Wind Waker Tunic & Cap
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.22, 0.74), trimMat);
-    seat.position.set(0, 0.68, -0.25);
-    this.playerBody.add(seat);
-
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 0.9, 10), this.playerJacketMat);
-    torso.position.set(0, 1.24, -0.22);
-    torso.rotation.x = 0.14;
-    torso.castShadow = true;
-    this.addOutline(torso, 1.07);
-    this.playerBody.add(torso);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 14), this.toon('#f2c29b'));
-    head.position.set(0, 1.94, -0.14);
-    head.castShadow = true;
-    this.addOutline(head, 1.07);
-    this.playerBody.add(head);
-
-    // Pointed adventure cap!
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.85, 8), this.playerJacketMat);
-    cap.position.set(0, 2.22, -0.38);
-    cap.rotation.x = -0.65;
-    this.addOutline(cap, 1.07);
-    this.playerBody.add(cap);
-
-    this.cityGroup.add(this.playerGroup);
+    this.heroRig = buildHeroAndSkiff(this.art, '#e2542b');
+    this.heroRig.root.position.copy(this.playerPos);
+    this.heroRig.root.rotation.y = this.playerYaw;
+    this.cityGroup.add(this.heroRig.root);
   }
 
   private buildArenaRunner() {
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.68, 8, 12), this.playerJacketMat);
-    body.position.y = 0.78;
-    body.castShadow = true;
-    this.addOutline(body, 1.07);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 14), this.toon('#f2c29b'));
-    head.position.y = 1.5;
-    head.castShadow = true;
-    this.addOutline(head, 1.07);
-
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.75, 8), this.playerJacketMat);
-    cap.position.set(0, 1.74, 0.25);
-    cap.rotation.x = 0.6;
-    this.addOutline(cap, 1.07);
-
-    this.runnerGroup.add(body, head, cap);
+    this.runnerRig = buildArenaRunnerRig(this.art, this.heroRig.jacketMat);
   }
 
   // ---------- ARENA SETUP & GAMEPLAY ----------
@@ -1761,7 +1438,7 @@ export class TokenCityEngine {
 
     const startPad = new THREE.Mesh(
       new THREE.BoxGeometry(8.8, 0.65, 5.5),
-      this.toon('#fbf0d6', { map: this.cobbleTex })
+      this.toon('#fbf0d6', { map: this.art.cobbleTex })
     );
     startPad.position.set(0, -0.32, 1.5);
     startPad.receiveShadow = true;
@@ -2006,7 +1683,7 @@ export class TokenCityEngine {
 
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(16, 0.55, 22),
-      this.toon('#fbf0d6', { map: this.cobbleTex })
+      this.toon('#fbf0d6', { map: this.art.cobbleTex })
     );
     floor.position.set(0, -0.28, -2);
     floor.receiveShadow = true;
@@ -2034,7 +1711,10 @@ export class TokenCityEngine {
 
   private spawnFactoryCrate() {
     const laneX = (Math.floor(Math.random() * 3) - 1) * 3.0;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.15, 2.0, 2.15), this.toon('#e2542b'));
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2.15, 2.0, 2.15),
+      this.toon('#ff9c78', { map: this.art.crateTex })
+    );
     mesh.position.set(laneX, 1.05, -11.2);
     mesh.castShadow = true;
     this.addOutline(mesh, 1.05);
@@ -2060,12 +1740,23 @@ export class TokenCityEngine {
 
     const berryBox = new THREE.Mesh(
       new THREE.BoxGeometry(2.4, 2.55, 2.25),
-      this.toon('#d93052', { emissive: '#b51b3b', emissiveIntensity: 0.6 })
+      this.toon('#ffffff', { map: this.art.strawberryTex, emissive: '#a61433', emissiveIntensity: 0.42 })
     );
     berryBox.position.set(0, 1.4, 0.25);
     berryBox.name = 'berryShield';
     berryBox.castShadow = true;
     this.addOutline(berryBox, 1.05);
+
+    // Sculpted leafy green strawberry crown on top of the [berry] armor box!
+    const leafMat = this.toon('#28ad52');
+    for (let lf = 0; lf < 5; lf++) {
+      const ang = (lf / 5) * Math.PI * 2;
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.15, 4), leafMat);
+      leaf.position.set(Math.cos(ang) * 0.62, 1.38, Math.sin(ang) * 0.62);
+      leaf.rotation.z = -Math.PI * 0.38;
+      leaf.rotation.y = -ang;
+      berryBox.add(leaf);
+    }
     g.add(strBox, awBox, berryBox);
 
     this.bossCores = [];
@@ -2275,7 +1966,7 @@ export class TokenCityEngine {
 
     const startIsl = new THREE.Mesh(
       new THREE.CylinderGeometry(3.2, 2.4, 1.2, 8),
-      this.toon('#fbf0d6', { map: this.cobbleTex })
+      this.toon('#fbf0d6', { map: this.art.cobbleTex })
     );
     startIsl.position.set(0, -0.6, 5.5);
     startIsl.receiveShadow = true;
@@ -2627,8 +2318,39 @@ export class TokenCityEngine {
   private applyRunnerTransform(dt: number) {
     this.runnerSquashY = THREE.MathUtils.lerp(this.runnerSquashY, 1, 1 - Math.exp(-14 * dt));
     const xz = 1 / Math.sqrt(Math.max(0.5, this.runnerSquashY));
-    this.runnerGroup.position.copy(this.runnerPos);
-    this.runnerGroup.scale.set(xz, this.runnerSquashY, xz);
+    this.runnerRig.root.position.copy(this.runnerPos);
+    this.runnerRig.body.scale.set(xz, this.runnerSquashY, xz);
+
+    const dx = this.runnerPos.x - this.runnerPrevPos.x;
+    const dz = this.runnerPos.z - this.runnerPrevPos.z;
+    const horizSpeed = Math.hypot(dx, dz) / Math.max(dt, 0.001);
+    this.runnerPrevPos.copy(this.runnerPos);
+
+    if (!this.runnerOnGround) {
+      // Playful mid-air jump pose
+      this.runnerRig.armL.rotation.x = THREE.MathUtils.lerp(this.runnerRig.armL.rotation.x, -1.05, 1 - Math.exp(-12 * dt));
+      this.runnerRig.armR.rotation.x = THREE.MathUtils.lerp(this.runnerRig.armR.rotation.x, -1.05, 1 - Math.exp(-12 * dt));
+      this.runnerRig.legL.rotation.x = THREE.MathUtils.lerp(this.runnerRig.legL.rotation.x, 0.55, 1 - Math.exp(-12 * dt));
+      this.runnerRig.legR.rotation.x = THREE.MathUtils.lerp(this.runnerRig.legR.rotation.x, -0.4, 1 - Math.exp(-12 * dt));
+    } else if (horizSpeed > 0.6) {
+      this.runnerStride += horizSpeed * dt * 1.95;
+      const swing = Math.sin(this.runnerStride) * 0.78;
+      this.runnerRig.legL.rotation.x = swing;
+      this.runnerRig.legR.rotation.x = -swing;
+      this.runnerRig.armL.rotation.x = -swing * 0.85;
+      this.runnerRig.armR.rotation.x = swing * 0.85;
+      this.runnerRig.body.position.y = Math.abs(Math.sin(this.runnerStride)) * 0.09;
+    } else {
+      const k = 1 - Math.exp(-10 * dt);
+      this.runnerRig.legL.rotation.x = THREE.MathUtils.lerp(this.runnerRig.legL.rotation.x, 0, k);
+      this.runnerRig.legR.rotation.x = THREE.MathUtils.lerp(this.runnerRig.legR.rotation.x, 0, k);
+      this.runnerRig.armL.rotation.x = THREE.MathUtils.lerp(this.runnerRig.armL.rotation.x, 0, k);
+      this.runnerRig.armR.rotation.x = THREE.MathUtils.lerp(this.runnerRig.armR.rotation.x, 0, k);
+      this.runnerRig.body.position.y = THREE.MathUtils.lerp(this.runnerRig.body.position.y, 0, k);
+    }
+
+    this.runnerRig.scarfTail.rotation.y = Math.sin(this.arenaTime * (8 + horizSpeed * 0.8)) * 0.34;
+    this.runnerRig.scarfTail.rotation.x = -0.12 - Math.min(0.45, horizSpeed * 0.04);
   }
 
   private finishArena(bonusScore: number) {
@@ -2887,6 +2609,13 @@ export class TokenCityEngine {
       b.mesh.rotation.z = Math.cos(t * 1.6 + b.phase) * 0.1;
     }
 
+    // Bobbing moored Wind Waker sailboats beside the wooden piers
+    for (const boat of this.boats) {
+      boat.mesh.position.y = boat.baseY + Math.sin(t * 1.55 + boat.phase) * 0.18;
+      boat.mesh.rotation.z = Math.cos(t * 1.25 + boat.phase) * 0.055;
+      boat.mesh.rotation.x = Math.sin(t * 1.05 + boat.phase) * 0.035;
+    }
+
     // District landmarks, bosses & sequential Lock Gates
     for (const id of EPISODE_ORDER) {
       const rig = this.landmarks[id];
@@ -2911,19 +2640,53 @@ export class TokenCityEngine {
         }
       }
 
-      // Boss breathing & head-turn toward player
-      rig.bossGroup.position.y = 0.28 + Math.sin(t * 2.8 + EPISODES[id].number) * 0.05;
+      // Expressive Boss breathing, head-turn toward player, gestures & signature animated props!
+      const bRig = rig.bossRig;
+      const phase = EPISODES[id].number * 1.3;
+      bRig.group.position.y = 0.28 + Math.sin(t * 2.6 + phase) * 0.05;
+      bRig.head.rotation.z = Math.sin(t * 1.6 + phase) * 0.045;
+
       const bossWorld = new THREE.Vector3();
-      rig.bossGroup.getWorldPosition(bossWorld);
-      if (bossWorld.distanceTo(this.playerPos) < 10.5) {
+      bRig.group.getWorldPosition(bossWorld);
+      if (bossWorld.distanceTo(this.playerPos) < 11.5) {
         const dx = this.playerPos.x - bossWorld.x;
         const dz = this.playerPos.z - bossWorld.z;
         const targetYaw = Math.atan2(dx, dz);
-        rig.bossGroup.rotation.y = THREE.MathUtils.lerp(
-          rig.bossGroup.rotation.y,
-          targetYaw,
-          1 - Math.exp(-5 * dt)
-        );
+        let diff = targetYaw - bRig.group.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        bRig.group.rotation.y += diff * (1 - Math.exp(-5 * dt));
+      }
+
+      if (id === 'l0-what-is-an-llm') {
+        bRig.armL.rotation.z = 0.14 + Math.sin(t * 2.1) * 0.08;
+        bRig.armR.rotation.x = -0.85 + Math.sin(t * 3.1) * 0.14;
+        if (bRig.floatingProp) {
+          bRig.floatingProp.rotation.y = t * 1.85;
+          bRig.floatingProp.rotation.x = Math.sin(t * 2.4) * 0.35;
+          bRig.floatingProp.position.y = 1.88 + Math.sin(t * 3.2) * 0.12;
+        }
+      } else if (id === 'l0-tokens') {
+        bRig.armR.rotation.x = -0.7 + Math.sin(t * 2.5) * 0.12;
+        bRig.armL.rotation.z = 0.16 + Math.cos(t * 2.0) * 0.08;
+      } else if (id === 'l0-embeddings') {
+        bRig.armL.rotation.x = -0.82 + Math.sin(t * 1.8) * 0.06;
+        if (bRig.floatingProp) {
+          // Rising warm chai steam puff
+          const cycle = (t * 0.9) % 1;
+          bRig.floatingProp.position.y = -0.34 + cycle * 0.42;
+          bRig.floatingProp.scale.setScalar(0.65 + Math.sin(cycle * Math.PI) * 0.55);
+        }
+        if (bRig.scarfTail) {
+          bRig.scarfTail.rotation.y = Math.sin(t * 4.2) * 0.3;
+          bRig.scarfTail.rotation.x = 0.12 + Math.cos(t * 3.4) * 0.1;
+        }
+      } else if (id === 'l0-context-window') {
+        bRig.armL.rotation.x = -0.78 + Math.sin(t * 2.2) * 0.08;
+        if (bRig.floatingProp) {
+          bRig.floatingProp.rotation.y = -t * 1.6;
+          bRig.floatingProp.position.y = 1.74 + Math.sin(t * 2.8) * 0.08;
+        }
       }
 
       if (rig.diceTotem) {
@@ -3010,28 +2773,32 @@ export class TokenCityEngine {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.playerYaw += diff * Math.min(1, dt * 10);
 
-      this.playerBody.rotation.z = THREE.MathUtils.lerp(
-        this.playerBody.rotation.z,
+      this.heroRig.body.rotation.z = THREE.MathUtils.lerp(
+        this.heroRig.body.rotation.z,
         THREE.MathUtils.clamp(-diff * 0.45, -0.3, 0.3),
         1 - Math.exp(-10 * dt)
       );
 
-      this.frontWheel.rotation.x += speed * dt * 2.5;
-      this.rearWheel.rotation.x += speed * dt * 2.5;
+      this.heroRig.frontWheel.rotation.x += speed * dt * 2.6;
+      this.heroRig.rearWheel.rotation.x += speed * dt * 2.6;
 
       this.dustTimer += dt;
-      if (this.dustTimer > 0.13 && this.playerJumpY < 0.1) {
+      if (this.dustTimer > 0.12 && this.playerJumpY < 0.1) {
         this.dustTimer = 0;
-        this.spawnCartoonPuff(this.playerPos);
+        const exhaustLocal = Math.random() > 0.5 ? this.heroRig.exhaustL : this.heroRig.exhaustR;
+        const exhaustWorld = exhaustLocal.clone().applyMatrix4(this.heroRig.root.matrixWorld);
+        this.spawnCartoonPuff(exhaustWorld);
       }
     } else {
-      this.playerBody.rotation.z = THREE.MathUtils.lerp(this.playerBody.rotation.z, 0, 1 - Math.exp(-8 * dt));
+      this.heroRig.body.rotation.z = THREE.MathUtils.lerp(this.heroRig.body.rotation.z, 0, 1 - Math.exp(-8 * dt));
     }
 
-    // Fluttering sail pennant
-    if (this.playerPennant) {
-      this.playerPennant.rotation.y = Math.sin(t * (7 + speed * 0.8)) * 0.28;
-    }
+    // Fluttering bamboo sail-pennant & dual golden-coral hero scarf tails
+    this.heroRig.pennant.rotation.y = Math.sin(t * (7 + speed * 0.85)) * 0.32;
+    this.heroRig.scarfTailL.rotation.y = Math.sin(t * (6.2 + speed * 0.9)) * (0.2 + speed * 0.025);
+    this.heroRig.scarfTailL.rotation.x = 0.08 + speed * 0.024 + Math.cos(t * 7.0) * 0.06;
+    this.heroRig.scarfTailR.rotation.y = Math.cos(t * (6.8 + speed * 0.9) + 0.8) * (0.22 + speed * 0.025);
+    this.heroRig.scarfTailR.rotation.x = 0.06 + speed * 0.022 + Math.sin(t * 7.5) * 0.06;
 
     // Playful Wind-Skiff hop with squash & stretch
     if (this.playerJumpY > 0 || this.playerJumpVy > 0) {
@@ -3047,10 +2814,10 @@ export class TokenCityEngine {
 
     this.playerSquashY = THREE.MathUtils.lerp(this.playerSquashY, 1, 1 - Math.exp(-13 * dt));
     const xz = 1 / Math.sqrt(Math.max(0.5, this.playerSquashY));
-    this.playerBody.scale.set(xz, this.playerSquashY, xz);
+    this.heroRig.body.scale.set(xz, this.playerSquashY, xz);
 
-    this.playerGroup.position.set(this.playerPos.x, this.playerJumpY, this.playerPos.z);
-    this.playerGroup.rotation.y = this.playerYaw;
+    this.heroRig.root.position.set(this.playerPos.x, this.playerJumpY, this.playerPos.z);
+    this.heroRig.root.rotation.y = this.playerYaw;
 
     // Proximity detection to the 4 district bosses
     let nearest: EpisodeId | null = null;
@@ -3068,9 +2835,9 @@ export class TokenCityEngine {
       this.callbacks.onNearEpisodeChange(nearest);
     }
 
-    // Smooth third-person coastal adventure camera
-    const camDist = 17.5 * this.camZoom;
-    const camHeight = 13.8 * this.camZoom;
+    // Smooth third-person coastal adventure camera (zoomable down to close-up!)
+    const camDist = 15.2 * this.camZoom;
+    const camHeight = 12.2 * this.camZoom;
     const desiredCam = new THREE.Vector3(
       this.playerPos.x + Math.sin(this.camYawOffset) * camDist,
       camHeight,
@@ -3234,6 +3001,6 @@ export class TokenCityEngine {
 
   private onWheel = (e: WheelEvent) => {
     if (this.inputLocked || this.mode !== 'city') return;
-    this.camZoom = THREE.MathUtils.clamp(this.camZoom + e.deltaY * 0.0008, 0.72, 1.45);
+    this.camZoom = THREE.MathUtils.clamp(this.camZoom + e.deltaY * 0.0008, 0.52, 1.55);
   };
 }
