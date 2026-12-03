@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, Share2, Sparkles, Trophy, X } from 'lucide-react';
+import { Check, Copy, Download, Share2, Trophy, X } from 'lucide-react';
 import type { BadgeRecord, EpisodeConfig, GameSaveState } from '../types/game';
 import { openXShareIntent, renderBadgeSharePng, triggerDownload } from '../utils/shareCard';
 
@@ -51,9 +51,7 @@ export const AchievementModal: React.FC<Props> = ({
       <div className="modal-shell achievement-modal staged-enter" role="dialog" aria-modal="true">
         <div className="modal-inner">
           <div className="modal-header-row">
-            <span className="eyebrow">
-              <Sparkles size={14} /> BADGE UNLOCKED · LIVING CITY UPGRADED
-            </span>
+            <span className="sheet-kicker">Badge won</span>
             <button type="button" className="icon-close-btn" onClick={onClose} aria-label="Close">
               <X size={18} />
             </button>
@@ -75,17 +73,17 @@ export const AchievementModal: React.FC<Props> = ({
                   <span className="medallion-glyph">{episode.badgeGlyph}</span>
                 </div>
               </div>
-              <span className="medallion-rarity mono-num">{badge.rarity.toUpperCase()} TIER</span>
+              <span className="medallion-rarity mono-num">{badge.rarity}</span>
             </div>
 
             <div className="achievement-details">
-              <div className="street-title-chip mono-num">STREET TITLE · {badge.streetTitle}</div>
+              <div className="street-title-chip">Street title · <strong>{badge.streetTitle}</strong></div>
               <h2>{episode.badgeName}</h2>
               <p className="achievement-landmark">{episode.landmarkUnlockedText}</p>
 
               <div className="achievement-stats mono-num">
                 <div className="mini-stat">
-                  <span>3D Test Time</span>
+                  <span>Time</span>
                   <strong>{badge.bestTimeSec.toFixed(1)}s</strong>
                 </div>
                 <div className="mini-stat">
@@ -93,13 +91,13 @@ export const AchievementModal: React.FC<Props> = ({
                   <strong>{badge.mistakes}</strong>
                 </div>
                 <div className="mini-stat">
-                  <span>Badge Case</span>
-                  <strong>{totalUnlocked} / 53+</strong>
+                  <span>Badges</span>
+                  <strong>{totalUnlocked} won</strong>
                 </div>
               </div>
 
               <div className="insight-quote">
-                <strong>What you now truly know:</strong> {episode.shareInsight}
+                <span className="insight-label">What you now know</span> {episode.shareInsight}
               </div>
             </div>
           </div>
@@ -108,7 +106,7 @@ export const AchievementModal: React.FC<Props> = ({
           <div className="share-studio-box">
             <div className="share-studio-label">
               <Share2 size={15} />
-              <span>Share your achievement on X or Instagram</span>
+              <span>Share it</span>
             </div>
             <div className="share-actions-row">
               <button type="button" className="btn-primary" onClick={() => openXShareIntent(shareText)}>
@@ -117,15 +115,15 @@ export const AchievementModal: React.FC<Props> = ({
               </button>
               <button type="button" className="btn-secondary" onClick={() => handleDownload('x')}>
                 <Download size={15} />
-                <span>X Card (PNG)</span>
+                <span>X card</span>
               </button>
               <button type="button" className="btn-secondary" onClick={() => handleDownload('ig')}>
                 <Download size={15} />
-                <span>IG Story (9:16 PNG)</span>
+                <span>Instagram story</span>
               </button>
               <button type="button" className="btn-ghost" onClick={handleCopy}>
                 {copied ? <Check size={15} /> : <Copy size={15} />}
-                <span>{copied ? 'Copied!' : 'Copy Caption'}</span>
+                <span>{copied ? 'Copied' : 'Copy caption'}</span>
               </button>
             </div>
           </div>
@@ -133,10 +131,10 @@ export const AchievementModal: React.FC<Props> = ({
           <div className="achievement-footer">
             <button type="button" className="btn-secondary" onClick={onOpenPassport}>
               <Trophy size={16} />
-              <span>View My Badge Case</span>
+              <span>My badges</span>
             </button>
             <button type="button" className="btn-primary" onClick={onClose}>
-              <span>See Upgraded City</span>
+              <span>See the island change</span>
             </button>
           </div>
         </div>

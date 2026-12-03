@@ -18,7 +18,7 @@ export const ArenaHud: React.FC<Props> = ({ hud, onTempChange, onAction, onExit 
       <div className="arena-top-bar">
         <button type="button" className="hud-pill hud-btn" onClick={onExit}>
           <ArrowLeft size={16} />
-          <span>Back to City</span>
+          <span>Back to the island</span>
         </button>
 
         <div className="hud-pill arena-title-pill">
@@ -34,7 +34,7 @@ export const ArenaHud: React.FC<Props> = ({ hud, onTempChange, onAction, onExit 
           <span>{hud.timeSec.toFixed(1)}s</span>
           <span className="arena-sep">·</span>
           <ShieldAlert size={15} />
-          <span>Mistakes: {hud.mistakes}</span>
+          <span>{hud.mistakes} mistakes</span>
         </div>
       </div>
 
@@ -55,7 +55,7 @@ export const ArenaHud: React.FC<Props> = ({ hud, onTempChange, onAction, onExit 
           <div className="arena-dial-card">
             <div className="dial-header">
               <Flame size={16} />
-              <span>Randomness Dial (Temperature)</span>
+              <span>Randomness dial (temperature)</span>
               <strong className="mono-num">{hud.temperature.toFixed(2)}</strong>
             </div>
             <input
@@ -67,9 +67,9 @@ export const ArenaHud: React.FC<Props> = ({ hud, onTempChange, onAction, onExit 
               onChange={(e) => onTempChange(Number(e.target.value))}
             />
             <div className="dial-zones mono-num">
-              <span>0.0 Loop Wall</span>
-              <span className="good">0.7–1.0 Sweet Spot</span>
-              <span>2.0 Chaos</span>
+              <span>0.0 · loops</span>
+              <span className="good">0.7–1.0 · sweet spot</span>
+              <span>2.0 · chaos</span>
             </div>
           </div>
         )}
@@ -78,10 +78,10 @@ export const ArenaHud: React.FC<Props> = ({ hud, onTempChange, onAction, onExit 
           <div className="arena-tool-bar">
             <button type="button" className="btn-primary" onClick={onAction}>
               <Crosshair size={16} />
-              <span>Fire BPE Shrink Ray [F / Click]</span>
+              <span>Fire the BPE shrink ray (F or click)</span>
             </button>
             {typeof hud.bossHp === 'number' && (
-              <span className="hud-pill mono-num">Hidden “r” Cores Left: {hud.bossHp} / {hud.bossMaxHp}</span>
+              <span className="hud-pill mono-num">Hidden “r” cores left {hud.bossHp} / {hud.bossMaxHp}</span>
             )}
           </div>
         )}
@@ -90,7 +90,7 @@ export const ArenaHud: React.FC<Props> = ({ hud, onTempChange, onAction, onExit 
           <div className="arena-tool-bar">
             <span className={`hud-pill mono-num ${hud.hasKeyCode ? 'pill-good' : ''}`}>
               <KeyRound size={15} />
-              <span>Code 7492: {hud.hasKeyCode ? 'LOCKED ✓' : 'GRAB AT GATE'}</span>
+              <span>Code 7492: {hud.hasKeyCode ? 'got it' : 'grab it at the gate'}</span>
             </span>
             <span className="hud-pill mono-num">
               Window Left: {hud.contextBudget ?? 24} / 24 steps

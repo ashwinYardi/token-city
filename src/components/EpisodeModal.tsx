@@ -13,7 +13,7 @@ import {
   Lock,
   Play,
   Share2,
-  Sparkles,
+  ArrowRight,
   Terminal,
   X,
 } from 'lucide-react';
@@ -156,12 +156,13 @@ export const EpisodeModal: React.FC<Props> = ({
           {/* Header */}
           <div className="episode-header">
             <div>
-              <div className="eyebrow">
-                EPISODE 0{episode.number} · {episode.districtName.toUpperCase()}
+              <div className="sheet-kicker">
+                <span className="mono-num">Episode {String(episode.number).padStart(2, '0')}</span>
+                <span aria-hidden="true">·</span>
+                <span>{episode.districtName}</span>
               </div>
-              <h2>
-                {episode.bossName} <span className="boss-role-sub">— {episode.bossRole}</span>
-              </h2>
+              <h2 className="sheet-title">{episode.bossName}</h2>
+              <p className="boss-role-sub">{episode.bossRole}</p>
               <p className="episode-hook">{episode.storyHook}</p>
             </div>
             <button type="button" className="icon-close-btn" onClick={onClose} aria-label="Close">
@@ -181,7 +182,7 @@ export const EpisodeModal: React.FC<Props> = ({
               <span className="step-num mono-num">{progress.lessonDone ? '✓' : '1'}</span>
               <span className="step-meta">
                 <strong>Lesson</strong>
-                <small>Learn the Trick</small>
+                <small>Learn the idea</small>
               </span>
             </button>
 
@@ -196,8 +197,8 @@ export const EpisodeModal: React.FC<Props> = ({
                 {progress.practicalDone ? '✓' : !step2Unlocked ? <Lock size={13} /> : '2'}
               </span>
               <span className="step-meta">
-                <strong>Practical with Agent</strong>
-                <small>{step2Unlocked ? 'Run Real Python' : 'Finish Step 1 First'}</small>
+                <strong>Practical</strong>
+                <small>{step2Unlocked ? 'Build it with your agent' : 'Finish the lesson first'}</small>
               </span>
             </button>
 
@@ -212,8 +213,8 @@ export const EpisodeModal: React.FC<Props> = ({
                 {progress.testDone ? '★' : !step3Unlocked ? <Lock size={13} /> : '3'}
               </span>
               <span className="step-meta">
-                <strong>3D Game Test</strong>
-                <small>{step3Unlocked ? `Win ${episode.badgeName}` : 'Verify Step 2 First'}</small>
+                <strong>3D test</strong>
+                <small>{step3Unlocked ? `Win ${episode.badgeName}` : 'Finish the practical first'}</small>
               </span>
             </button>
           </div>
@@ -239,7 +240,7 @@ export const EpisodeModal: React.FC<Props> = ({
                 </div>
 
                 <div className="one-line-rule">
-                  <span className="eyebrow">THE CORE IDEA IN ONE LINE</span>
+                  <span className="eyebrow">The whole idea in one line</span>
                   <p>{lesson.one_line}</p>
                 </div>
 
@@ -253,7 +254,7 @@ export const EpisodeModal: React.FC<Props> = ({
                       onClick={() => setDeepOpen((v) => !v)}
                     >
                       <span>
-                        <strong>Deep Field Guide ({lesson.sections.length} chapters)</strong> — Under the Hood &amp; Real Traps
+                        <strong>Deep field guide</strong> <small>{lesson.sections.length} chapters · how it really works, and the traps</small>
                       </span>
                       {deepOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                     </button>
@@ -267,17 +268,17 @@ export const EpisodeModal: React.FC<Props> = ({
                         )}
                         {lesson.sections.map((sec: any, idx: number) => (
                           <article key={idx} className="guide-section">
-                            <span className="eyebrow">{sec.badge || `PART ${idx + 1}`}</span>
+                            <span className="eyebrow">{sec.badge || `Part ${idx + 1}`}</span>
                             <h4>{sec.heading}</h4>
                             <div className="guide-prose">{renderSimpleMarkdown(sec.body_md)}</div>
                             {sec.expert_note && (
                               <div className="note-box expert">
-                                <strong>Under the Hood:</strong> {sec.expert_note}
+                                <strong>Under the hood:</strong> {sec.expert_note}
                               </div>
                             )}
                             {sec.trap_note && (
                               <div className="note-box trap">
-                                <strong>Real-World Trap:</strong> {sec.trap_note}
+                                <strong>Real-world trap:</strong> {sec.trap_note}
                               </div>
                             )}
                           </article>
@@ -293,7 +294,7 @@ export const EpisodeModal: React.FC<Props> = ({
                       onClick={() => setCodeWalkOpen((v) => !v)}
                     >
                       <span>
-                        <strong>Line-by-Line Code Walkthrough</strong> — Why each line exists
+                        <strong>Code walkthrough</strong> <small>why each line exists</small>
                       </span>
                       {codeWalkOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                     </button>
@@ -327,7 +328,7 @@ export const EpisodeModal: React.FC<Props> = ({
                       onClick={() => setJargonOpen((v) => !v)}
                     >
                       <span>
-                        <strong>Simple English Word Guide</strong> ({lesson.jargon_decoder?.length || 0} terms)
+                        <strong>Word guide</strong> <small>{lesson.jargon_decoder?.length || 0} terms in simple English</small>
                       </span>
                       {jargonOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                     </button>
@@ -360,10 +361,10 @@ export const EpisodeModal: React.FC<Props> = ({
                   >
                     <span>
                       {progress.lessonDone
-                        ? 'Continue to Mission 2: Agent Practical'
-                        : 'Got the Trick — Unlock Mission 2'}
+                        ? 'Continue to the practical'
+                        : 'I get it — on to the practical'}
                     </span>
-                    <Sparkles size={16} />
+                    <ArrowRight size={16} />
                   </button>
                 </div>
               </div>
@@ -383,8 +384,8 @@ export const EpisodeModal: React.FC<Props> = ({
                 <div className="practical-block">
                   <div className="block-head">
                     <div>
-                      <span className="eyebrow">STEP A · HAND THIS MISSION TO YOUR AI AGENT</span>
-                      <h4>One-Click Agent Prompt (Claude Code, Cursor, Antigravity, OpenMausBot)</h4>
+                      <span className="eyebrow">Step A · Give this to your AI agent</span>
+                      <h4>Agent prompt <span className="h-quiet">works in Claude Code, Cursor, Antigravity or OpenMausBot</span></h4>
                     </div>
                     <button
                       type="button"
@@ -392,7 +393,7 @@ export const EpisodeModal: React.FC<Props> = ({
                       onClick={() => copyText('agent-prompt', episode.agentPrompt)}
                     >
                       {copiedId === 'agent-prompt' ? <Check size={15} /> : <Copy size={15} />}
-                      <span>{copiedId === 'agent-prompt' ? 'Prompt Copied!' : 'Copy Agent Prompt'}</span>
+                      <span>{copiedId === 'agent-prompt' ? 'Copied' : 'Copy prompt'}</span>
                     </button>
                   </div>
                   <pre className="prompt-pre">{episode.agentPrompt}</pre>
@@ -401,7 +402,7 @@ export const EpisodeModal: React.FC<Props> = ({
                 <div className="practical-block">
                   <div className="block-head">
                     <div>
-                      <span className="eyebrow">STEP B · REAL PYTHON LAB (ZERO INSTALLS · STDLIB ONLY)</span>
+                      <span className="eyebrow">Step B · Run the real Python lab (nothing to install)</span>
                       <h4>{lesson.lab.title}</h4>
                     </div>
                     <div className="btn-row">
@@ -419,7 +420,7 @@ export const EpisodeModal: React.FC<Props> = ({
                         onClick={() => copyText('lab-code', lesson.lab_code)}
                       >
                         {copiedId === 'lab-code' ? <Check size={15} /> : <Code2 size={15} />}
-                        <span>{copiedId === 'lab-code' ? 'Copied Code' : 'Copy Code'}</span>
+                        <span>{copiedId === 'lab-code' ? 'Copied' : 'Copy code'}</span>
                       </button>
                     </div>
                   </div>
@@ -431,7 +432,7 @@ export const EpisodeModal: React.FC<Props> = ({
                       className="chip-btn"
                       onClick={() => setShowFullCode((v) => !v)}
                     >
-                      {showFullCode ? 'Hide Python Source' : 'Inspect Python Source'}
+                      {showFullCode ? 'Hide the code' : 'Read the code'}
                     </button>
                     <button
                       type="button"
@@ -440,9 +441,7 @@ export const EpisodeModal: React.FC<Props> = ({
                     >
                       <Terminal size={13} />
                       <span>
-                        {showRefOutput
-                          ? 'Hide Verified Output'
-                          : 'View Verified Reference Output (Mobile / Quick Check)'}
+                        {showRefOutput ? 'Hide expected output' : 'Show expected output'}
                       </span>
                     </button>
                   </div>
@@ -452,7 +451,7 @@ export const EpisodeModal: React.FC<Props> = ({
                 </div>
 
                 <form className="verify-box" onSubmit={handleVerifySubmit}>
-                  <span className="eyebrow">STEP C · VERIFY YOUR PYTHON RESULT TO UNLOCK THE 3D TEST</span>
+                  <span className="eyebrow">Step C · Type your result to unlock the 3D test</span>
                   <h4>{episode.verifyQuestion}</h4>
                   <div className="verify-input-row">
                     <input
@@ -463,21 +462,21 @@ export const EpisodeModal: React.FC<Props> = ({
                     />
                     <button type="submit" className="btn-primary">
                       <CheckCircle2 size={16} />
-                      <span>Verify &amp; Forge {episode.toolName}</span>
+                      <span>Check my answer</span>
                     </button>
                   </div>
                   {verifyError && <p className="verify-err">{verifyError}</p>}
                   {progress.practicalDone && (
                     <p className="verify-ok">
-                      ✓ Verified! You forged <strong>{episode.toolName}</strong> ({episode.verifyProofLabel}).
+                      ✓ Correct. You forged <strong>{episode.toolName}</strong> ({episode.verifyProofLabel}).
                     </p>
                   )}
                 </form>
 
                 {Array.isArray(lesson.deep_assignments) && lesson.deep_assignments.length > 0 && (
                   <div className="practical-block">
-                    <span className="eyebrow">OPTIONAL HARD MODE · LEVEL UP WITH YOUR AGENT</span>
-                    <h4>Go Further (Builder → Deep Dive → Systems)</h4>
+                    <span className="eyebrow">Optional hard mode</span>
+                    <h4>Go further with your agent</h4>
                     <div className="assign-grid">
                       {lesson.deep_assignments.map((asg: any, i: number) => (
                         <div key={i} className="assign-card">
@@ -488,7 +487,7 @@ export const EpisodeModal: React.FC<Props> = ({
                               className="chip-btn"
                               onClick={() => copyText(`asg-${i}`, asg.agent_prompt)}
                             >
-                              {copiedId === `asg-${i}` ? 'Copied ✓' : 'Copy Agent Prompt'}
+                              {copiedId === `asg-${i}` ? 'Copied' : 'Copy prompt'}
                             </button>
                           </div>
                           <strong>{asg.title}</strong>
@@ -508,10 +507,10 @@ export const EpisodeModal: React.FC<Props> = ({
                   <div className="arena-brief-top">
                     <span className="badge-preview-orb">{episode.badgeGlyph}</span>
                     <div>
-                      <span className="eyebrow">MISSION 3 · PLAYABLE 3D SKILL TEST</span>
+                      <span className="eyebrow">Mission 3 · Playable 3D test</span>
                       <h3>{episode.testTitle}</h3>
                       <p className="muted-line">
-                        Boss: {episode.bossName} · Reward: {episode.badgeName} + Living Island Upgrade
+                        Reward: {episode.badgeName}, and a new landmark lights up on the island
                       </p>
                     </div>
                   </div>
@@ -520,14 +519,14 @@ export const EpisodeModal: React.FC<Props> = ({
 
                   <div className="tool-equip-bar">
                     <div className="tool-equip-item">
-                      <span>Equipped Tool (Forged ✓)</span>
+                      <span>Your tool</span>
                       <strong>{episode.toolName}</strong>
                       <small>{episode.toolDesc}</small>
                     </div>
                     <div className="tool-equip-item">
                       <span>Controls</span>
                       <strong className="mono-num">{episode.testControls}</strong>
-                      <small>0 Mistakes &amp; Fast Run = Prismatic Badge Tier!</small>
+                      <small>No mistakes and a fast run earn the Prismatic badge</small>
                     </div>
                   </div>
 
@@ -535,15 +534,15 @@ export const EpisodeModal: React.FC<Props> = ({
                     <div className="cleared-banner">
                       <div>
                         <strong>
-                          Cleared · {badge.rarity} Tier ({badge.streetTitle})
+                          Cleared · {badge.rarity} ({badge.streetTitle})
                         </strong>
                         <span className="mono-num">
-                          Best Time: {badge.bestTimeSec.toFixed(1)}s · Mistakes: {badge.mistakes}
+                          Best time {badge.bestTimeSec.toFixed(1)}s · mistakes {badge.mistakes}
                         </span>
                       </div>
                       <button type="button" className="btn-secondary" onClick={onOpenAchievement}>
                         <Share2 size={15} />
-                        <span>View / Share Badge</span>
+                        <span>See and share badge</span>
                       </button>
                     </div>
                   )}
@@ -559,9 +558,7 @@ export const EpisodeModal: React.FC<Props> = ({
                     >
                       <Gamepad2 size={18} />
                       <span>
-                        {badge
-                          ? `Replay 3D Test: ${episode.testTitle}`
-                          : `Launch 3D Test: ${episode.testTitle}`}
+                        {badge ? 'Play again' : 'Start the 3D test'}
                       </span>
                       <Play size={15} className="play-tri" />
                     </button>

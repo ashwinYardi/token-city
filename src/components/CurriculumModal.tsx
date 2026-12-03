@@ -66,10 +66,12 @@ export const CurriculumModal: React.FC<Props> = ({
         <div className="modal-inner">
           <div className="modal-header-row">
             <div>
-              <span className="eyebrow">
-                <Compass size={14} /> ENDLESS ZERO-TO-HERO SEA CHART · {CURRICULUM_DATA.modules.length}+ MODULES
+              <span className="sheet-kicker">
+                <span>Sea chart</span>
+                <span aria-hidden="true">·</span>
+                <span className="mono-num">{CURRICULUM_DATA.modules.length} islands so far</span>
               </span>
-              <h2>From Zero to Training an LLM from Scratch — and Beyond</h2>
+              <h2 className="sheet-title">From zero to training your own LLM</h2>
             </div>
             <button type="button" className="icon-close-btn" onClick={onClose} aria-label="Close">
               <X size={18} />
@@ -77,7 +79,7 @@ export const CurriculumModal: React.FC<Props> = ({
           </div>
 
           <p className="curriculum-lead">
-            Built from Stanford CS336, Karpathy’s Zero to Hero / nanoGPT, Raschka’s LLMs from Scratch, Chip Huyen, Hugging Face Ultra-Scale Playbook &amp; Anthropic Engineering. Every island ships with a <strong>Story Lesson + Agent Python Lab + 3D Skill Test</strong>.
+            Every island has a story lesson, a real Python lab you build with your agent, and a 3D test. The route follows Stanford CS336, Karpathy’s Zero to Hero, Raschka’s <em>LLMs from Scratch</em>, Chip Huyen and the Hugging Face Ultra-Scale Playbook.
           </p>
 
           <div className="filter-bar">
@@ -86,28 +88,28 @@ export const CurriculumModal: React.FC<Props> = ({
               className={`chip-btn ${filter === 'all' ? 'active' : ''}`}
               onClick={() => setFilter('all')}
             >
-              All Sea Chart ({CURRICULUM_DATA.modules.length}+)
+              Everything
             </button>
             <button
               type="button"
               className={`chip-btn ${filter === 'live' ? 'active' : ''}`}
               onClick={() => setFilter('live')}
             >
-              Season 1 Islands (4)
+              Season 1
             </button>
             <button
               type="button"
               className={`chip-btn ${filter === 'next' ? 'active' : ''}`}
               onClick={() => setFilter('next')}
             >
-              Next Up (4)
+              Next up
             </button>
             <button
               type="button"
               className={`chip-btn ${filter === 'soon' ? 'active' : ''}`}
               onClick={() => setFilter('soon')}
             >
-              Coming Soon (45+)
+              Coming later
             </button>
           </div>
 
@@ -117,12 +119,12 @@ export const CurriculumModal: React.FC<Props> = ({
                 <section key={grp.level} className="level-group">
                   <div className="level-group-head">
                     <div>
-                      <span className="eyebrow">
-                        LEVEL {grp.level} · {grp.name.toUpperCase()}
+                      <span className="eyebrow mono-num">
+                        Level {grp.level} · {grp.name}
                       </span>
                       <h3>{grp.after}</h3>
                     </div>
-                    <span className="mono-num level-count">{grp.mods.length} modules</span>
+                    <span className="mono-num level-count">{grp.mods.length} islands</span>
                   </div>
 
                   <div className="module-grid">
@@ -142,18 +144,18 @@ export const CurriculumModal: React.FC<Props> = ({
                           onClick={() => setSelectedModId(mod.id)}
                         >
                           <div className="module-card-top">
-                            <span className={`status-tag tag-${status} mono-num`}>
+                            <span className={`status-tag tag-${status} ${isLive && !playable && !cleared ? 'is-locked' : ''}`}>
                               {cleared
-                                ? 'BADGE ✓'
+                                ? 'Badge won'
                                 : isLive
                                   ? playable
-                                    ? 'OPEN NOW'
-                                    : 'LOCKED GATE'
+                                    ? 'Open now'
+                                    : 'Locked'
                                   : status === 'next'
-                                    ? 'NEXT UP'
-                                    : 'COMING SOON'}
+                                    ? 'Next up'
+                                    : 'Later'}
                             </span>
-                            {voted && <span className="voted-dot mono-num">★ Queued</span>}
+                            {voted && <span className="voted-dot mono-num">★ voted</span>}
                           </div>
                           <strong>{mod.title}</strong>
                           <p>{mod.question}</p>
@@ -169,10 +171,10 @@ export const CurriculumModal: React.FC<Props> = ({
                   <InfinityIcon size={24} />
                 </div>
                 <div>
-                  <span className="eyebrow">LEVEL ∞ · ENDLESS FRONTIER DROPS</span>
-                  <h3>Token City Never Ends</h3>
+                  <span className="eyebrow mono-num">Level ∞</span>
+                  <h3>Token City never ends</h3>
                   <p>
-                    Whenever a major AI breakthrough ships — new reasoning tricks, agent harnesses, multimodal models, or training tools — a new island drops on the Token City horizon with its own Boss, Python Lab, 3D Test, and Badge.
+                    Each time something big ships in AI, a new island rises on the horizon, with its own boss, Python lab, 3D test and badge.
                   </p>
                 </div>
               </div>
@@ -188,30 +190,30 @@ export const CurriculumModal: React.FC<Props> = ({
                   const playable = isLive && isEpisodePlayable(state, selectedMod.id as EpisodeId);
                   return (
                     <div className="inspector-body">
-                      <span className={`status-tag tag-${status} mono-num`}>
+                      <span className={`status-tag tag-${status} ${isLive && !playable ? 'is-locked' : ''}`}>
                         {isLive
                           ? playable
-                            ? 'OPEN DISTRICT'
-                            : 'LOCKED · PLAY IN ORDER'
+                            ? 'Open now'
+                            : 'Locked · play in order'
                           : status === 'next'
-                            ? 'NEXT UP IN PIPELINE'
-                            : `LEVEL ${selectedMod.level} · COMING SOON`}
+                            ? 'Next up'
+                            : `Level ${selectedMod.level} · later`}
                       </span>
                       <h3>{selectedMod.title}</h3>
                       <p className="inspector-q">{selectedMod.question}</p>
 
                       <div className="inspector-box">
-                        <span className="eyebrow">AFTER THIS MISSION YOU CAN</span>
+                        <span className="eyebrow">After this island you can</span>
                         <p>{selectedMod.can}</p>
                       </div>
 
                       <div className="inspector-box">
-                        <span className="eyebrow">HANDS-ON AGENT PRACTICAL</span>
+                        <span className="eyebrow">What you build</span>
                         <p>{selectedMod.exercise}</p>
                       </div>
 
                       <div className="inspector-box">
-                        <span className="eyebrow">KEY CONCEPTS COVERED</span>
+                        <span className="eyebrow">Words you’ll own</span>
                         <div className="jargon-pills">
                           {selectedMod.jargon.map((j) => (
                             <span key={j} className="jargon-pill mono-num">
@@ -222,7 +224,7 @@ export const CurriculumModal: React.FC<Props> = ({
                       </div>
 
                       <div className="inspector-box">
-                        <span className="eyebrow">TRUSTED SOURCES</span>
+                        <span className="eyebrow">Sources</span>
                         <ul className="source-links">
                           {selectedMod.sources.map((s) => (
                             <li key={s.name}>
@@ -245,8 +247,8 @@ export const CurriculumModal: React.FC<Props> = ({
                             {playable ? <Play size={15} /> : <Lock size={15} />}
                             <span>
                               {playable
-                                ? `Play District: ${ep.bossName}`
-                                : `Clear Ep 0${ep.number - 1} First`}
+                                ? `Go to ${ep.bossName.split(' ')[0]}`
+                                : `Beat episode ${ep.number - 1} first`}
                             </span>
                           </button>
                         ) : (
@@ -256,7 +258,7 @@ export const CurriculumModal: React.FC<Props> = ({
                             onClick={() => onToggleVote(selectedMod.id)}
                           >
                             {voted ? <CheckCircle2 size={15} /> : <ThumbsUp size={15} />}
-                            <span>{voted ? 'Queued for Next Drop ✓' : 'Vote: Build This Next!'}</span>
+                            <span>{voted ? 'You voted for this' : 'Vote to build this next'}</span>
                           </button>
                         )}
                       </div>
@@ -266,13 +268,13 @@ export const CurriculumModal: React.FC<Props> = ({
               ) : (
                 <div className="inspector-empty">
                   <Flame size={28} />
-                  <h4>Inspect any of the 53+ missions</h4>
+                  <h4>Pick any island</h4>
                   <p>
-                    Click any island on the left to see its hands-on Python lab, core ideas, and trusted sources — or vote on which island drops next!
+                    See what you’ll build there, the words you’ll learn, and the sources. Vote for the one you want next.
                   </p>
                   <div className="inspector-proof-note">
                     <Lock size={14} />
-                    <span>Includes full Level 5 training stability &amp; build-a-GPT-from-scratch capstone.</span>
+                    <span>The route ends with you training a small GPT from scratch.</span>
                   </div>
                 </div>
               )}

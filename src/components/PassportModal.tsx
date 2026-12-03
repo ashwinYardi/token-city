@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Award,
   Check,
   Download,
   Flame,
@@ -8,7 +7,6 @@ import {
   Pencil,
   RotateCcw,
   Share2,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { AVATAR_ACCENTS, EPISODES, EPISODE_ORDER, NEXT_UP_IDS } from '../data/episodes';
@@ -74,9 +72,7 @@ export const PassportModal: React.FC<Props> = ({
       <div className="modal-shell passport-modal staged-enter" role="dialog" aria-modal="true">
         <div className="modal-inner">
           <div className="modal-header-row">
-            <span className="eyebrow">
-              <Award size={14} /> CAPTAIN PASSPORT &amp; LIVING BADGE CASE
-            </span>
+            <span className="sheet-kicker">Passport</span>
             <button type="button" className="icon-close-btn" onClick={onClose} aria-label="Close">
               <X size={18} />
             </button>
@@ -96,7 +92,7 @@ export const PassportModal: React.FC<Props> = ({
                     onClick={() => setEditing((v) => !v)}
                   >
                     <Pencil size={13} />
-                    <span>{editing ? 'Cancel' : 'Edit Profile'}</span>
+                    <span>{editing ? 'Cancel' : 'Edit'}</span>
                   </button>
                 </div>
                 <div className="passport-sub mono-num">
@@ -113,11 +109,11 @@ export const PassportModal: React.FC<Props> = ({
             <div className="passport-share-btns">
               <button type="button" className="btn-primary" onClick={handleSharePassport}>
                 <Share2 size={15} />
-                <span>Share Passport</span>
+                <span>Share passport</span>
               </button>
               <button type="button" className="btn-secondary" onClick={handleDownloadPassport}>
                 <Download size={15} />
-                <span>Download PNG</span>
+                <span>Save image</span>
               </button>
             </div>
           </div>
@@ -126,7 +122,7 @@ export const PassportModal: React.FC<Props> = ({
             <form className="profile-edit-box" onSubmit={handleSaveProfile}>
               <div className="edit-grid">
                 <div className="field-group">
-                  <label htmlFor="ed-name">Captain Name</label>
+                  <label htmlFor="ed-name">Name</label>
                   <input
                     id="ed-name"
                     type="text"
@@ -136,7 +132,7 @@ export const PassportModal: React.FC<Props> = ({
                   />
                 </div>
                 <div className="field-group">
-                  <label htmlFor="ed-handle">X / IG Handle</label>
+                  <label htmlFor="ed-handle">X or Instagram handle</label>
                   <input
                     id="ed-handle"
                     type="text"
@@ -163,37 +159,37 @@ export const PassportModal: React.FC<Props> = ({
               </div>
               <button type="submit" className="btn-primary">
                 <Check size={15} />
-                <span>Save Profile</span>
+                <span>Save</span>
               </button>
             </form>
           )}
 
           <div className="passport-kpis mono-num">
             <div className="kpi-box">
-              <span>Badges Collected</span>
+              <span>Badges</span>
               <strong>
                 {unlockedCount} / {totalModules}+
               </strong>
             </div>
             <div className="kpi-box">
-              <span>Island Landmarks Lit</span>
-              <strong>{unlockedCount} / 4 Live</strong>
+              <span>Landmarks lit</span>
+              <strong>{unlockedCount} / 4</strong>
             </div>
             <div className="kpi-box">
-              <span>Labs Verified</span>
+              <span>Labs passed</span>
               <strong>
                 {EPISODE_ORDER.filter((id) => state.progress[id]?.practicalDone).length} / 4
               </strong>
             </div>
             <div className="kpi-box">
-              <span>Next Rank At</span>
-              <strong>{rank.nextAt} Badges</strong>
+              <span>Next rank at</span>
+              <strong>{rank.nextAt} {rank.nextAt === 1 ? 'badge' : 'badges'}</strong>
             </div>
           </div>
 
           <div className="passport-scroll">
             <div className="case-section-head">
-              <h3>Season 1 · Ground Floor Badges (Play in Order 1 → 4)</h3>
+              <h3>Season 1 badges</h3>
               <span className="mono-num">{unlockedCount} / 4 unlocked</span>
             </div>
 
@@ -212,10 +208,10 @@ export const PassportModal: React.FC<Props> = ({
                       <span className="slot-orb">{badge ? ep.badgeGlyph : <Lock size={20} />}</span>
                       <span className="slot-status mono-num">
                         {badge
-                          ? `${badge.rarity.toUpperCase()} ✓`
+                          ? badge.rarity
                           : playable
-                            ? `EP 0${ep.number} OPEN`
-                            : `LOCKED`}
+                            ? `Episode ${ep.number} · open`
+                            : 'Locked'}
                       </span>
                     </div>
                     <strong>{ep.badgeName}</strong>
@@ -224,7 +220,7 @@ export const PassportModal: React.FC<Props> = ({
                         ? `${badge.streetTitle} · ${badge.bestTimeSec.toFixed(1)}s`
                         : playable
                           ? `Beat ${ep.bossName}`
-                          : `Clear Ep 0${ep.number - 1} first`}
+                          : `Beat episode ${ep.number - 1} first`}
                     </p>
                     <div className="slot-actions">
                       {badge ? (
@@ -234,7 +230,7 @@ export const PassportModal: React.FC<Props> = ({
                           onClick={() => onOpenAchievement(id)}
                         >
                           <Share2 size={13} />
-                          <span>Share Card</span>
+                          <span>Share</span>
                         </button>
                       ) : playable ? (
                         <button
@@ -242,7 +238,7 @@ export const PassportModal: React.FC<Props> = ({
                           className="chip-btn"
                           onClick={() => onSelectEpisode(id)}
                         >
-                          <span>Go to District →</span>
+                          <span>Go there</span>
                         </button>
                       ) : (
                         <button
@@ -261,10 +257,8 @@ export const PassportModal: React.FC<Props> = ({
             </div>
 
             <div className="case-section-head" style={{ marginTop: '22px' }}>
-              <h3>Next Up &amp; Endless Horizon Slots (49+ More Dropping Forever)</h3>
-              <span className="eyebrow">
-                <Sparkles size={13} /> NEVER FINITE
-              </span>
+              <h3>On the horizon</h3>
+              <span className="mono-num case-count">new islands keep arriving</span>
             </div>
 
             <div className="badge-case-grid future-grid">
@@ -274,10 +268,10 @@ export const PassportModal: React.FC<Props> = ({
                     <span className="slot-orb ghost-orb">
                       <Lock size={16} />
                     </span>
-                    <span className="slot-status mono-num">NEXT UP</span>
+                    <span className="slot-status">Next up</span>
                   </div>
                   <strong>{mod.title}</strong>
-                  <p>Level {mod.level} · Dropping next in Token City</p>
+                  <p>Level {mod.level} · next to arrive</p>
                 </div>
               ))}
               {futureHighlights.map((mod) =>
@@ -287,7 +281,7 @@ export const PassportModal: React.FC<Props> = ({
                       <span className="slot-orb ghost-orb">
                         <Lock size={16} />
                       </span>
-                      <span className="slot-status mono-num">LEVEL {mod.level}</span>
+                      <span className="slot-status mono-num">Level {mod.level}</span>
                     </div>
                     <strong>{mod.title}</strong>
                     <p>{mod.can}</p>
@@ -305,11 +299,11 @@ export const PassportModal: React.FC<Props> = ({
                 onClick={() => setConfirmReset(true)}
               >
                 <RotateCcw size={14} />
-                <span>Reset Progress &amp; Start Fresh</span>
+                <span>Reset and start over</span>
               </button>
             ) : (
               <div className="confirm-reset-row">
-                <span>Clear all badges &amp; profile from this browser?</span>
+                <span>Delete all badges and your name from this browser?</span>
                 <button
                   type="button"
                   className="btn-danger"
@@ -318,7 +312,7 @@ export const PassportModal: React.FC<Props> = ({
                     setConfirmReset(false);
                   }}
                 >
-                  Yes, Reset Everything
+                  Yes, reset
                 </button>
                 <button
                   type="button"
@@ -330,7 +324,7 @@ export const PassportModal: React.FC<Props> = ({
               </div>
             )}
             <button type="button" className="btn-primary" onClick={onClose}>
-              Back to Token City
+              Back to the island
             </button>
           </div>
         </div>

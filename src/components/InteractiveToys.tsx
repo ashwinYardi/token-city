@@ -128,7 +128,7 @@ export const InteractiveToy: React.FC<{ episodeId: EpisodeId }> = ({ episodeId }
       <div className="toy-card">
         <div className="toy-head">
           <div>
-            <span className="eyebrow">LIVE TOY · RAJAN’S DICE MACHINE</span>
+            <span className="eyebrow">Try it · Rajan’s dice machine</span>
             <h4>Prompt: “The server ___”</h4>
           </div>
           <label className="toy-toggle">
@@ -194,7 +194,7 @@ export const InteractiveToy: React.FC<{ episodeId: EpisodeId }> = ({ episodeId }
       <div className="toy-card">
         <div className="toy-head">
           <div>
-            <span className="eyebrow">LIVE TOY · MAYA’S CRATE CHOPPER</span>
+            <span className="eyebrow">Try it · Maya’s crate chopper</span>
             <h4>Verified cl100k_base vs o200k_base Splits</h4>
           </div>
           <span className="toy-stat mono-num">
@@ -233,7 +233,7 @@ export const InteractiveToy: React.FC<{ episodeId: EpisodeId }> = ({ episodeId }
       <div className="toy-card">
         <div className="toy-head">
           <div>
-            <span className="eyebrow">LIVE TOY · KABIR’S MEANING MAP</span>
+            <span className="eyebrow">Try it · Kabir’s meaning map</span>
             <h4>Distance from Anchor: “masala_chai”</h4>
           </div>
           <span className="toy-stat mono-num">
@@ -294,7 +294,7 @@ export const InteractiveToy: React.FC<{ episodeId: EpisodeId }> = ({ episodeId }
     <div className="toy-card">
       <div className="toy-head">
         <div>
-          <span className="eyebrow">LIVE TOY · MEERA’S 24-WORD CONTEXT TRAY</span>
+          <span className="eyebrow">Try it · Meera’s 24-word tray</span>
           <h4>Can the AI still see Locker Code “7492”?</h4>
         </div>
         <span className={`tag-pill ${sees7492 ? 'good' : 'warn'}`}>
@@ -325,7 +325,7 @@ export const InteractiveToy: React.FC<{ episodeId: EpisodeId }> = ({ episodeId }
           return (
             <div key={t.id} className={`tray-item ${onTray ? 'kept' : 'evicted'}`}>
               <span>{t.text}</span>
-              <span className="mono-num">{onTray ? `${t.words}w · ON TRAY` : 'DROPPED'}</span>
+              <span className="mono-num">{onTray ? `${t.words}w · on tray` : 'dropped'}</span>
             </div>
           );
         })}

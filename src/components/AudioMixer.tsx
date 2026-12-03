@@ -1,5 +1,5 @@
 import React from 'react';
-import { Music, Sliders, Volume2, VolumeX, Waves } from 'lucide-react';
+import { Music, Volume2, VolumeX, Waves } from 'lucide-react';
 import type { AudioSettings } from '../types/game';
 import { sfx } from '../utils/sound';
 
@@ -19,7 +19,7 @@ export const AudioMixer: React.FC<Props> = ({ audio, onChange, onClose }) => {
     <div className="audio-popover staged-enter" role="dialog" aria-label="Audio Volume Mixer">
       <div className="audio-pop-head">
         <span className="audio-pop-title">
-          <Sliders size={15} /> SOUND MIXER
+          Sound
         </span>
         <button
           type="button"
@@ -29,14 +29,14 @@ export const AudioMixer: React.FC<Props> = ({ audio, onChange, onClose }) => {
           }}
         >
           {audio.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-          <span>{audio.muted ? 'Muted' : 'Sound On'}</span>
+          <span>{audio.muted ? 'Muted' : 'Sound on'}</span>
         </button>
       </div>
 
       <div className="mixer-row">
         <div className="mixer-label">
           <Volume2 size={14} />
-          <span>Master Volume</span>
+          <span>Everything</span>
           <strong className="mono-num">{Math.round(audio.master * 100)}%</strong>
         </div>
         <input
@@ -52,7 +52,7 @@ export const AudioMixer: React.FC<Props> = ({ audio, onChange, onClose }) => {
       <div className="mixer-row">
         <div className="mixer-label">
           <Music size={14} />
-          <span>Island Music &amp; Waves</span>
+          <span>Music and waves</span>
           <strong className="mono-num">{Math.round(audio.music * 100)}%</strong>
         </div>
         <input
@@ -68,7 +68,7 @@ export const AudioMixer: React.FC<Props> = ({ audio, onChange, onClose }) => {
       <div className="mixer-row">
         <div className="mixer-label">
           <Waves size={14} />
-          <span>Game SFX &amp; Chimes</span>
+          <span>Game sounds</span>
           <strong className="mono-num">{Math.round(audio.sfx * 100)}%</strong>
         </div>
         <input
@@ -92,7 +92,7 @@ export const AudioMixer: React.FC<Props> = ({ audio, onChange, onClose }) => {
             sfx.badgeFanfare();
           }}
         >
-          Test Fanfare
+          Play a test sound
         </button>
         <button type="button" className="chip-btn active" onClick={onClose}>
           Done

@@ -97,6 +97,8 @@ export interface WorldPinProjection {
   isNear: boolean;
   kind: 'episode' | 'horizon';
   stepsDone?: number;
+  behind?: boolean;
+  distance?: number;
 }
 
 export interface ArenaHudState {

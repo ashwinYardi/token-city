@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { EPISODES, EPISODE_ORDER, HORIZON_ISLANDS } from '../data/episodes';
 import type {
   ArenaCompletePayload,
@@ -111,6 +112,21 @@ export class TokenCityEngine {
   private renderer: THREE.WebGLRenderer;
   private composer!: EffectComposer;
   private bloomPass!: UnrealBloomPass;
+  private gradePass!: ShaderPass;
+
+  // Camera presentation: 'title' = slow cinematic orbit, 'play' = third-person, 'focus' = boss close-up
+  private presentation: 'title' | 'play' = 'title';
+  private focusId: EpisodeId | null = null;
+  private camRate = 1.1;
+  private tiltTarget = 7;
+
+  // Camera occlusion: anything between the camera and the hero fades to a ghost
+  private fadeEntries = new Map<
+    THREE.Mesh,
+    { orig: THREE.Material; faded: THREE.Material & { opacity: number }; cur: number }
+  >();
+  private occludedNow = new Set<THREE.Mesh>();
+  private occlusionTimer = 0;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private clock = new THREE.Clock();
@@ -152,9 +168,9 @@ export class TokenCityEngine {
 
   // Sculpted Wind Waker Hero + Sea-Drifter Scooter Rig (City mode)
   private heroRig!: HeroRiderRig;
-  private playerPos = new THREE.Vector3(0, 0, 9.8);
+  private playerPos = new THREE.Vector3(0, 0, 24.6);
   private playerVel = new THREE.Vector3();
-  private playerYaw = 0.28; // Front 3/4 showcase pose facing the sunlit plaza & camera
+  private playerYaw = Math.PI; // Arrive from the sea, facing north through Rajan's South Gate
   private playerJumpY = 0;
   private playerJumpVy = 0;
   private playerSquashY = 1;
@@ -167,8 +183,8 @@ export class TokenCityEngine {
   private hitStop = 0;
 
   // Camera smoothing & orbit
-  private camPos = new THREE.Vector3(0, 11.4, 23.2);
-  private camLook = new THREE.Vector3(0, 1.6, 8.6);
+  private camPos = new THREE.Vector3(38, 26, 38);
+  private camLook = new THREE.Vector3(0, 2, 0);
   private camYawOffset = 0;
   private camZoom = 0.88;
   private draggingOrbit = false;
@@ -285,6 +301,58 @@ export class TokenCityEngine {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.42, 0.86);
     this.composer.addPass(this.bloomPass);
+    this.gradePass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        uRes: { value: new THREE.Vector2(w, h) },
+        uTilt: { value: 7 },
+        uFocus: { value: 0.46 },
+        uBand: { value: 0.16 },
+        uVignette: { value: 0.22 },
+        uWarm: { value: 0.55 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uRes;
+        uniform float uTilt;
+        uniform float uFocus;
+        uniform float uBand;
+        uniform float uVignette;
+        uniform float uWarm;
+        varying vec2 vUv;
+        void main() {
+          vec4 col = texture2D(tDiffuse, vUv);
+          // Tilt-shift: a sharp horizontal band, soft above and below -> the island reads as a hand-made diorama
+          float d = abs(vUv.y - uFocus);
+          float radius = smoothstep(uBand, uBand + 0.34, d) * uTilt;
+          if (radius > 0.15) {
+            vec4 acc = col;
+            for (int i = 0; i < 12; i++) {
+              float fi = float(i);
+              float a = fi * 2.39996;
+              float r = sqrt(fi + 0.5) / 3.4641;
+              acc += texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * r * radius / uRes);
+            }
+            col = acc / 13.0;
+          }
+          // Gentle split-tone: warm sunlit highlights, cool sea-blue shadows
+          float l = dot(col.rgb, vec3(0.2126, 0.7152, 0.0722));
+          col.rgb *= mix(vec3(1.0), vec3(1.045, 1.0, 0.93), smoothstep(0.35, 1.2, l) * uWarm);
+          col.rgb *= mix(vec3(1.0), vec3(0.93, 0.99, 1.07), (1.0 - smoothstep(0.0, 0.35, l)) * uWarm);
+          // Soft optical vignette
+          vec2 c = vUv - 0.5;
+          c.x *= uRes.x / uRes.y;
+          float v = smoothstep(1.05, 0.32, length(c));
+          col.rgb *= mix(1.0 - uVignette, 1.0, v);
+          gl_FragColor = col;
+        }
+      `,
+    });
+    this.composer.addPass(this.gradePass);
     this.composer.addPass(new OutputPass());
 
     this.buildSkyAndLighting();
@@ -338,6 +406,23 @@ export class TokenCityEngine {
     if (this.heroRig) {
       this.heroRig.jacketMat.color.set(hex);
     }
+  }
+
+  /** 'title' = slow orbit behind the title screen; 'play' = swoop down behind the hero */
+  public setPresentation(mode: 'title' | 'play') {
+    if (mode === this.presentation) return;
+    this.presentation = mode;
+    if (mode === 'play') {
+      this.camRate = 0.9; // slow cinematic swoop, ramps back to snappy follow
+      this.camYawOffset = 0;
+    }
+  }
+
+  /** Frame a district boss on the left third of the screen while its mission sheet is open */
+  public focusEpisode(id: EpisodeId | null) {
+    if (id === this.focusId) return;
+    this.focusId = id;
+    this.camRate = 2.2;
   }
 
   public setInputLocked(locked: boolean) {
@@ -486,7 +571,8 @@ export class TokenCityEngine {
     this.arenaGroup.visible = false;
     this.cityGroup.visible = true;
     this.callbacks.onArenaHudUpdate(null);
-    this.camPos.set(this.playerPos.x, 14.5, this.playerPos.z + 15.5);
+    this.camYawOffset = 0;
+    this.camPos.set(this.playerPos.x, 10.6 * this.camZoom, this.playerPos.z + 14.2 * this.camZoom);
   }
 
   public dispose() {
@@ -539,6 +625,9 @@ export class TokenCityEngine {
           float h = clamp(dir.y, 0.0, 1.0);
           vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
           col = mix(col, topColor, smoothstep(0.22, 0.82, h));
+          // Below the horizon (only seen from the sky arenas): sink into a deep sea-of-clouds blue
+          float below = smoothstep(0.0, -0.42, dir.y);
+          col = mix(col, vec3(0.10, 0.36, 0.62), below);
           float sunDot = max(dot(dir, sunDir), 0.0);
           // Warm outer halo
           col += vec3(1.0, 0.94, 0.72) * pow(sunDot, 18.0) * 0.48;
@@ -2562,6 +2651,10 @@ export class TokenCityEngine {
 
     this.camera.position.set(this.camPos.x + ox, this.camPos.y + oy, this.camPos.z);
     this.camera.lookAt(this.camLook);
+
+    this.updateOcclusion(dt);
+    const tilt = this.gradePass.uniforms.uTilt;
+    tilt.value = THREE.MathUtils.lerp(tilt.value, this.mode === 'arena' ? 1.6 : this.tiltTarget, 1 - Math.exp(-3 * dt));
     this.composer.render();
   };
 
@@ -2835,17 +2928,119 @@ export class TokenCityEngine {
       this.callbacks.onNearEpisodeChange(nearest);
     }
 
-    // Smooth third-person coastal adventure camera (zoomable down to close-up!)
-    const camDist = 15.2 * this.camZoom;
-    const camHeight = 12.2 * this.camZoom;
-    const desiredCam = new THREE.Vector3(
-      this.playerPos.x + Math.sin(this.camYawOffset) * camDist,
-      camHeight,
-      this.playerPos.z + Math.cos(this.camYawOffset) * camDist
-    );
-    this.camPos.lerp(desiredCam, 1 - Math.exp(-5.5 * dt));
-    const desiredLook = new THREE.Vector3(this.playerPos.x, 1.6, this.playerPos.z - 1.2);
-    this.camLook.lerp(desiredLook, 1 - Math.exp(-6.5 * dt));
+    this.updateCityCamera(dt, t);
+  }
+
+  private updateCityCamera(dt: number, t: number) {
+    this.camRate = THREE.MathUtils.lerp(this.camRate, 5.5, 1 - Math.exp(-0.55 * dt));
+    const desiredCam = new THREE.Vector3();
+    const desiredLook = new THREE.Vector3();
+
+    if (this.presentation === 'title') {
+      // Slow drone orbit around the whole island
+      const a = t * 0.055 + 0.75;
+      desiredCam.set(Math.sin(a) * 50, 24 + Math.sin(t * 0.2) * 2, Math.cos(a) * 50);
+      desiredLook.set(0, 3, 0);
+      this.tiltTarget = 8;
+    } else if (this.focusId) {
+      // Boss close-up: boss sits in the left third, the mission sheet owns the right side
+      const [bx, , bz] = EPISODES[this.focusId].worldPos;
+      const boss = new THREE.Vector3(bx, 0, bz);
+      // Shoot from the island's heart outward, so the open sea is the backdrop behind the boss
+      const fwd = boss.clone().setY(0);
+      if (fwd.lengthSq() < 4) fwd.copy(boss).sub(this.playerPos).setY(0);
+      if (fwd.lengthSq() < 0.01) fwd.set(0, 0, 1);
+      fwd.normalize();
+      const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+      desiredCam.copy(boss).addScaledVector(fwd, -11.5).addScaledVector(right, -2.2).setY(5.4);
+      desiredLook.copy(boss).addScaledVector(right, 3.4).setY(2.1);
+      this.tiltTarget = 4.5;
+    } else {
+      const camDist = 14.2 * this.camZoom;
+      const camHeight = 10.6 * this.camZoom;
+      desiredCam.set(
+        this.playerPos.x + Math.sin(this.camYawOffset) * camDist,
+        camHeight,
+        this.playerPos.z + Math.cos(this.camYawOffset) * camDist
+      );
+      // Look a little ahead of where the hero is heading
+      desiredLook.set(
+        this.playerPos.x + this.playerVel.x * 0.16,
+        1.5,
+        this.playerPos.z + this.playerVel.z * 0.16 - Math.cos(this.camYawOffset) * 1.4
+      );
+      this.tiltTarget = 2.6;
+    }
+
+    this.camPos.lerp(desiredCam, 1 - Math.exp(-this.camRate * dt));
+    this.camLook.lerp(desiredLook, 1 - Math.exp(-(this.camRate + 1) * dt));
+  }
+
+  /** Fade any prop that sits between the camera and the hero (or the focused boss) */
+  private updateOcclusion(dt: number) {
+    this.occlusionTimer += dt;
+    if (this.occlusionTimer > 0.06) {
+      this.occlusionTimer = 0;
+      this.occludedNow.clear();
+      if (this.mode === 'city' && this.presentation === 'play') {
+        const target = this.focusId
+          ? new THREE.Vector3(EPISODES[this.focusId].worldPos[0], 2.2, EPISODES[this.focusId].worldPos[2])
+          : new THREE.Vector3(this.playerPos.x, 1.4 + this.playerJumpY, this.playerPos.z);
+        const from = this.camera.position;
+        const dir = target.clone().sub(from);
+        const dist = dir.length();
+        this.raycaster.set(from, dir.normalize());
+        this.raycaster.far = Math.max(0.1, dist - 0.9);
+        const hits = this.raycaster.intersectObject(this.cityGroup, true);
+        this.raycaster.far = Infinity;
+        for (const h of hits) {
+          let m = h.object as THREE.Mesh;
+          if (!(m as THREE.Mesh).isMesh) continue;
+          if (m.material === this.art.outlineMat && m.parent && (m.parent as THREE.Mesh).isMesh) {
+            m = m.parent as THREE.Mesh;
+          }
+          if (Array.isArray(m.material) || m.material === this.art.outlineMat) continue;
+          // Never ghost the hero, the ground or giant flat surfaces
+          let anc: THREE.Object3D | null = m;
+          let isHero = false;
+          while (anc) {
+            if (anc === this.heroRig.root) { isHero = true; break; }
+            anc = anc.parent;
+          }
+          if (isHero) continue;
+          m.geometry.computeBoundingBox();
+          const bb = m.geometry.boundingBox!;
+          if (bb.max.x - bb.min.x > 30 || bb.max.z - bb.min.z > 30) continue;
+          this.occludedNow.add(m);
+        }
+      }
+    }
+
+    for (const m of this.occludedNow) {
+      if (this.fadeEntries.has(m)) continue;
+      const orig = m.material as THREE.Material;
+      const faded = orig.clone() as THREE.Material & { opacity: number };
+      faded.transparent = true;
+      faded.depthWrite = false;
+      this.fadeEntries.set(m, { orig, faded, cur: 1 });
+      m.material = faded;
+      m.children.forEach((c) => {
+        if ((c as THREE.Mesh).material === this.art.outlineMat) c.visible = false;
+      });
+    }
+    for (const [m, e] of this.fadeEntries) {
+      const target = this.occludedNow.has(m) ? 0.2 : 1;
+      e.cur = THREE.MathUtils.lerp(e.cur, target, 1 - Math.exp(-10 * dt));
+      e.faded.opacity = e.cur * ((e.orig as THREE.Material & { opacity: number }).opacity ?? 1);
+      if (target === 1 && e.cur > 0.985) {
+        m.material = e.orig;
+        e.faded.dispose();
+        m.children.forEach((c) => {
+          if ((c as THREE.Mesh).material === this.art.outlineMat) c.visible = true;
+        });
+        this.fadeEntries.delete(m);
+      }
+    }
   }
 
   private emitWorldPins() {
@@ -2855,11 +3050,13 @@ export class TokenCityEngine {
 
     const projectPoint = (v: THREE.Vector3) => {
       const p = v.clone().project(this.camera);
-      const visible = p.z < 1 && p.x > -1.05 && p.x < 1.05 && p.y > -1.05 && p.y < 1.05;
+      const behind = p.z > 1;
+      const visible = !behind && p.x > -1.02 && p.x < 1.02 && p.y > -1.02 && p.y < 1.02;
       return {
         x: (p.x * 0.5 + 0.5) * w,
         y: (-p.y * 0.5 + 0.5) * h,
         visible,
+        behind,
       };
     };
 
@@ -2880,6 +3077,8 @@ export class TokenCityEngine {
         playable,
         isNext: this.nextEpisodeId === id && !cleared,
         isNear: this.nearEpisode === id,
+        behind: pt.behind,
+        distance: Math.round(Math.hypot(this.playerPos.x - wx, this.playerPos.z - wz)),
         kind: 'episode',
         stepsDone: this.progressCounts[id] || 0,
       });
@@ -2925,6 +3124,7 @@ export class TokenCityEngine {
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.bloomPass.setSize(w, h);
+    this.gradePass.uniforms.uRes.value.set(w, h);
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
