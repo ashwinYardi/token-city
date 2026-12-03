@@ -1,0 +1,397 @@
+{
+  "id": "l0-context-window",
+  "level": 0,
+  "level_name": "Ground floor",
+  "title": "The context window is your whole memory",
+  "published_at": "2026-11-24",
+  "read_time_minutes": 12,
+  "question": "Where does the model keep what you told it two messages ago?",
+  "can": "Budget a prompt and explain why a long document gets ignored in the middle.",
+  "one_line": "An AI has zero memory of your previous message; your chat app secretly pastes your entire conversation history onto a fixed-size lunch tray on every single turn — and anything that falls off the tray or sits in the dead middle gets forgotten.",
+  "story_spine": {
+    "surprise": "The model on the server never remembers what you told it 10 seconds ago. Every time you press Send in a chat app, the app invisibly bundles Message 1, Reply 1, Message 2, Reply 2, and Message 3 into one giant prompt and sends the whole thing from scratch.",
+    "broken": "Believing that a '128k or 1M context window' means you can dump 500 messy pages into a prompt and the model will read every line with equal care. In reality, recall accuracy drops in a steep U-curve for facts buried in the middle of a long prompt ('Lost in the Middle').",
+    "question": "What happens when a conversation grows longer than the context window tray, and why does an LLM pay sharp attention to the very beginning and very end of a document while skimming the middle?",
+    "turn": "Simulating a 24-word sliding context tray and the U-shaped recall curve in Python made me change how I structure every prompt: put critical rules and key facts at the very top and the very bottom — never buried in paragraph 14.",
+    "payoff": "You can budget prompt tokens across system instructions, RAG documents, chat history, and completion output, and place your most important facts where recall is 93% instead of 38.7%.",
+    "honest_limit": "Now we know *where* tokens sit on the tray, and earlier we saw how the model rolls a die for the next token. Next inside Academic Hall 0 (Room 105 · Sampling & Top-P), we open the full decoding toolkit."
+  },
+  "figures": [
+    {
+      "id": "fig-01",
+      "title": "The illusion of chat memory: re-sending the whole script every turn",
+      "layout": "flow",
+      "caption": "When the tray overflows, the oldest messages at the front get pushed off the edge (truncation).",
+      "nodes": [
+        {
+          "id": "t1",
+          "label": "Dropped Turn 1",
+          "note": "locker code 7492 falls off",
+          "color": "red"
+        },
+        {
+          "id": "t2",
+          "label": "Context Tray",
+          "note": "holds max 24 words",
+          "color": "yellow"
+        },
+        {
+          "id": "t3",
+          "label": "Frozen LLM",
+          "note": "only sees what fits",
+          "color": "violet"
+        },
+        {
+          "id": "t4",
+          "label": "Reply",
+          "note": "forgot the locker code!",
+          "color": "orange"
+        }
+      ],
+      "edges": [
+        {
+          "from": "t1",
+          "to": "t2",
+          "label": "overflow",
+          "dashed": true
+        },
+        {
+          "from": "t2",
+          "to": "t3",
+          "label": "send tray"
+        },
+        {
+          "from": "t3",
+          "to": "t4",
+          "label": "predict"
+        }
+      ],
+      "callouts": [
+        {
+          "at": "t1",
+          "text": "once dropped from the tray, it is gone forever"
+        }
+      ]
+    },
+    {
+      "id": "fig-02",
+      "title": "The 'Lost in the Middle' U-Curve (Model of Liu et al., 2023)",
+      "layout": "grid",
+      "caption": "Illustrative U-curve modeling Liu et al.'s (2023) empirical primacy/recency finding: sharp recall at start/end, trough in the dead middle.",
+      "cells": [
+        [
+          "Document Position",
+          "Zone Name",
+          "Recall Accuracy",
+          "Status"
+        ],
+        [
+          "Chunk 1 / 10",
+          "START (Primacy)",
+          "*93.0%",
+          "Sharp focus"
+        ],
+        [
+          "Chunk 3 / 10",
+          "INNER",
+          "55.0%",
+          "Fading"
+        ],
+        [
+          "Chunk 6 / 10",
+          "DEAD MIDDLE",
+          "*38.7%",
+          "Ignored!"
+        ],
+        [
+          "Chunk 8 / 10",
+          "INNER",
+          "55.0%",
+          "Recovering"
+        ],
+        [
+          "Chunk 10 / 10",
+          "END (Recency)",
+          "*93.0%",
+          "Sharp focus"
+        ]
+      ]
+    },
+    {
+      "id": "fig-03",
+      "title": "How to pack your prompt tray like a pro engineer",
+      "layout": "stack",
+      "caption": "Put identity and core rules at the very top, reference material in the middle, and the exact question + key facts at the very bottom.",
+      "nodes": [
+        {
+          "id": "p1",
+          "label": "Top: System Rules",
+          "note": "high attention zone (93%)",
+          "color": "green"
+        },
+        {
+          "id": "p2",
+          "label": "Middle: Background Docs",
+          "note": "lowest attention zone (39%)",
+          "color": "gray"
+        },
+        {
+          "id": "p3",
+          "label": "Bottom: Top Fact + Task",
+          "note": "highest attention zone (93%)",
+          "color": "amber"
+        }
+      ],
+      "edges": [
+        {
+          "from": "p1",
+          "to": "p2",
+          "label": "then"
+        },
+        {
+          "from": "p2",
+          "to": "p3",
+          "label": "finish with"
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "heading": "Explain it like I'm 12: The Amnesia Chef and the Fixed-Size Lunch Tray",
+      "badge": "Chapter 1 · Stateless API Reality",
+      "figure_id": "fig-01",
+      "body_md": "Remember from Lesson 1 that the AI's neural weights are frozen on disk? The moment an LLM finishes replying to you, it has **100% amnesia**. The model itself is completely **stateless** — it stores zero memory of your chat inside its weights.\n\nThen how does a chat app remember what you said three turns ago? Because the app pulls off a sleight-of-hand trick: every time you hit **Send**, your client silently packs `System Rules + Turn 1 + Reply 1 + Turn 2 + Reply 2 + Your New Message` into one giant array and sends the entire script from scratch on a fixed-size tray called the **context window**.\n\n**What shares the tray?** Everything! Your system prompt, tool/JSON schemas, retrieved RAG documents, chat history, **the model's visible reply**, *and* any **hidden reasoning/thinking tokens** (used by reasoning models like o3, Claude extended thinking, or DeepSeek-R1) all count against the exact same ceiling.\n\nLook at Step 1 of our lab (`Figure 1`): our toy tray holds at most **24 words**. In Turn 1 you share `'My secret locker code is 7492.'` By Turn 5, the conversation overflows 24 words, so FIFO **truncation** silently shoves Turns 1–3 off the left edge. When Turn 5 asks for the locker code, the model isn't 'being dumb' — Turn 1 literally isn't in the HTTP payload!",
+      "expert_note": "Production memory strategies when chats exceed the tray: (1) **Sliding Window (FIFO)** drops oldest turns — simple, loses early facts; (2) **Rolling Summary** periodically compresses old turns into a concise memory block; (3) **External Vector/Graph Memory (RAG)** stores key user facts in a database and retrieves only relevant ones back onto the tray."
+    },
+    {
+      "heading": "The Billing Shock — and the KV Prefix Caching Superpower",
+      "badge": "Chapter 2 · O(N²) Attention & Prompt Caching",
+      "body_md": "Re-sending the whole script every turn creates two huge engineering consequences:\n\n1. **You pay for Turn 1 ten times (unless you cache the prefix!):** In Step 2 of our lab, a 10-turn chat with a 400-token system prompt and 150-token messages bills **`19,000` uncached input tokens** — paying for your system prompt and Turn 1 over and over! Modern APIs (Anthropic, OpenAI, Gemini, vLLM) solve this with **Prompt Caching (KV Prefix Caching)**: if the *beginning* of your prompt stays **byte-for-byte identical** across turns, the server reuses its saved Key-Value attention state and discounts those cached prefix tokens by up to **90%**, slashing our 10-turn lab bill from `19,000` down to **`3,610` effective tokens (81.0% cheaper)** — plus cutting Time-to-First-Token latency dramatically!\n2. **Why giant contexts slow down (`O(N²)` self-attention):** Inside a standard Transformer, every new token attends to every earlier token. Look at Step 3 of our lab:\n- `1,000` tokens → **`500,500`** attention pairs\n- `10,000` tokens → **`50,005,000`** pairs (`100×` more!)\n- `100,000` tokens → **`5,000,050,000`** pairs (**5 BILLION pairs!**)\n\nEven with FlashAttention and KV caching, stuffing 100k noisy tokens onto the tray slows every call and increases memory bandwidth cost.",
+      "trap_note": "Common Trap — Breaking Your Own Prompt Cache! Never put a live timestamp (`Current time: 17:05:23`), random request ID, or dynamic user query at the VERY TOP of your system prompt! Changing even 1 token at byte #1 invalidates the entire downstream KV prefix cache on every single turn. Put static rules & tool schemas FIRST, dynamic info LAST.",
+      "expert_note": "Real API prompt-caching fine print: (1) Providers require a **minimum cacheable prefix length** (typically 1,024+ tokens for OpenAI/Anthropic, so tiny 400-token toy prompts won't trigger server caching in production — our lab uses 400 tokens just to keep the arithmetic easy to trace by hand); (2) Anthropic charges a **cache-write surcharge** (e.g., 1.25× on the first write) and **0.1× on cache reads** within a ~5-minute TTL (OpenAI caches automatically at 0.5×–0.1× with no write surcharge). Either way, any multi-turn chat or agent with a frozen system prompt + tool definitions pays back the first write immediately."
+    },
+    {
+      "heading": "Lost in the Middle & Context Rot: Why 1M Advertised ≠ 1M Effective",
+      "badge": "Chapter 3 · Attention U-Curve & Context Rot",
+      "figure_id": "fig-02",
+      "body_md": "When models began advertising 128k–1M token windows, teams tried dumping 300 pages of messy logs into one prompt. Quality collapsed — even when everything fit comfortably on the tray.\n\nTwo landmark findings explain why:\n1. **Lost in the Middle (Liu et al., Stanford 2023):** Across multi-document QA benchmarks, models recall key facts sharply when placed at the **very beginning (primacy)** or **very end (recency)** of a long context, but accuracy drops into a deep U-shaped trough in the middle. Step 4 of our lab illustrates this U-curve shape analytically (`93.0%` at Chunk 1 & 10 vs `38.7%` in Chunk 6 — explicitly modeled to visualize Liu et al.'s empirical pattern).\n2. **Context Rot (Distractor Interference):** Newer frontier models score ~99% on simple 'find one exact passphrase' Needle-in-a-Haystack tests, *yet* still suffer **Context Rot** on multi-hop reasoning as you pile on loosely related distractor chunks. Every irrelevant paragraph dilutes attention weights and raises hallucination risk.",
+      "expert_note": "Always distinguish **advertised context limit** (the maximum sequence length the positional embeddings/RoPE accept without crashing) from **effective context length** (the length where multi-hop reasoning and instruction-following remain accurate — often a fraction of the advertised ceiling)."
+    },
+    {
+      "heading": "The Production Prompt Budget Formula (How to pack the tray like a pro)",
+      "badge": "Chapter 4 · Prompt Architecture",
+      "figure_id": "fig-03",
+      "body_md": "Before shipping any LLM app, budget your tray explicitly:\n`System + Tool Schemas + Few-Shot Examples + Retrieved Context + Chat History + Reserved Output + Reasoning Budget ≤ Context Limit`\n\nAnd order your blocks from top to bottom (`Figure 3`) to win BOTH **KV Prefix Caching** AND **Primacy/Recency Attention**:\n1. **Top (Static + High Primacy):** Immutable system role, formatting rules, and tool schemas. Because this block never changes between turns, it hits the **90% KV cache discount** every time.\n2. **Middle (Lower Attention):** Older conversation history or secondary background documents.\n3. **Bottom (Highest Recency):** Your `#1` highest-ranked retrieved document, the live timestamp/dynamic variables, and the exact user question right before generation begins."
+    }
+  ],
+  "jargon_decoder": [
+    {
+      "term": "context window",
+      "plain_words": "The fixed-size token tray that holds your entire input prompt plus the model's generated answer in one call.",
+      "why_you_care": "Your hard ceiling on how much text the model can see at once."
+    },
+    {
+      "term": "prompt",
+      "plain_words": "All the tokens you place on the tray before the model starts guessing (system rules, history, docs, question).",
+      "why_you_care": "Because the model is stateless, anything not in the weights or the current prompt does not exist."
+    },
+    {
+      "term": "completion",
+      "plain_words": "The new tokens generated by the model and added onto the tray.",
+      "why_you_care": "Completion tokens share the context window limit with your prompt and usually cost 3x–5x more per token."
+    },
+    {
+      "term": "truncation",
+      "plain_words": "Chopping off the oldest or overflowing tokens when your text exceeds the context window budget.",
+      "why_you_care": "Silent truncation drops early instructions or facts without throwing an error if you don't budget tokens."
+    },
+    {
+      "term": "lost in the middle",
+      "plain_words": "The U-shaped accuracy drop where models recall facts at the very start and very end of a long prompt far better than facts in the middle.",
+      "why_you_care": "Tells you to place your top retrieved facts and final instructions at the very start or very bottom of the prompt."
+    },
+    {
+      "term": "prompt caching (KV prefix cache)",
+      "plain_words": "Reusing the model's precomputed attention state for identical prompt beginnings across calls.",
+      "why_you_care": "Cuts multi-turn chat and agent input costs by 50%–90% — if you keep static instructions at the very top."
+    },
+    {
+      "term": "context rot",
+      "plain_words": "Reasoning accuracy steadily degrading as you pack more irrelevant distractor text into a long prompt.",
+      "why_you_care": "Proves that retrieving 5 crisp, relevant chunks beats dumping 50 noisy pages into a 1M window."
+    },
+    {
+      "term": "reasoning tokens",
+      "plain_words": "Hidden scratchpad tokens generated by thinking models before emitting the final visible answer.",
+      "why_you_care": "They share your context window budget AND are billed as output tokens."
+    }
+  ],
+  "lab": {
+    "title": "Simulate Sliding Context Truncation, KV Prefix Caching (81% Savings), O(N²) Pairs & U-Curve",
+    "goal": "Watch Turn 1's locker code ('7492') fall off a 24-word sliding tray, calculate the exact 81.0% token savings from KV Prefix Caching across a 10-turn chat, measure O(N²) attention pair explosion, and inspect the Liu et al. U-curve.",
+    "steps": [
+      "Run `python3 lessons/l0-context-window/lab_main.py` (pure Python 3 stdlib).",
+      "Check Step 1: verify which 3 turns get dropped when the 24-word budget overflows and why `'7492'` is no longer visible on Turn 5.",
+      "Check Step 2: compare recall accuracy at Chunk 1 (`93.0%`), Chunk 6 (`38.7%`), and Chunk 10 (`93.0%`)."
+    ],
+    "acceptance": [
+      {
+        "criterion": "Drops the oldest 3 turns when the 24-word tray overflows, proving '7492' is invisible on Turn 5.",
+        "met": true,
+        "evidence": "Dropped 3 turns | Inside context window (2 turns, 22/24 words) | Can model see '7492'? -> False"
+      },
+      {
+        "criterion": "Calculates 10-turn input billing without vs with KV Prefix Caching (81.0% cost reduction).",
+        "met": true,
+        "evidence": "Uncached: 19,000 tokens | With Prefix KV Cache: 3,610 effective tokens (81.0% cheaper!)"
+      },
+      {
+        "criterion": "Computes exact causal O(N^2) attention pair counts at 1k, 10k, and 100k tokens and plots the Liu et al. U-curve model.",
+        "met": true,
+        "evidence": "1k -> 500,500 | 10k -> 50,005,000 | 100k -> 5,000,050,000 pairs | U-curve: 93.0% edges vs 38.7% middle"
+      }
+    ],
+    "code_file": "lab_main.py",
+    "walkthrough_md": "### `build_chat_payload(history, max_tokens)`\n- **What it does:** Iterates backward from the newest message (`reversed(history)`), packing turns onto the tray until `used + cost > max_tokens`, and drops everything older.\n- **Why it exists:** Makes the stateless nature of LLM APIs concrete: the server never remembers Turn 1 unless your client code explicitly includes Turn 1 in the array.\n\n### `attention_recall_probability(position_index, total_chunks)`\n- **What it does:** Models the U-shaped primacy/recency curve across a 10-chunk document.\n- **Why it exists:** Shows why ordering your RAG chunks matters: putting the best match at Chunk 1 or Chunk 10 yields `93.0%` recall vs `38.7%` in Chunk 6.",
+    "real_output": "=== STEP 1: Sliding Context Window Budget (Max 24 words) ===\nDropped at the door (3 turns): ['Turn 1: My secret locker code is 7492.', 'Turn 2: Let us discuss the cafeteria menu for Monday.', 'Turn 3: The cafeteria serves masala dosa and filter coffee.']\nInside context window (2 turns, 22/24 words): ['Turn 4: On Tuesday the library hosts a robotics club demo.', 'Turn 5: What was my secret locker code from Turn 1?']\nCan the model see '7492'? -> False (Turn 1 fell off the tray!)\n\n=== STEP 2: 10-Turn Chat Billing — Uncached vs KV Prefix Caching ===\n  Uncached total input tokens billed across 10 turns: 19,000\n  With Prefix KV Cache: 17,100 cached (0.1x) + 1,900 fresh = 3,610 eff. tokens (81.0% cheaper!)\n\n=== STEP 3: Quadratic Self-Attention Pairs O(N^2) ===\n  Context N =   1,000 tokens ->       500,500 causal attention pairs\n  Context N =  10,000 tokens ->    50,005,000 causal attention pairs\n  Context N = 100,000 tokens -> 5,000,050,000 causal attention pairs\n\n=== STEP 4: Illustrative U-Curve Model (Liu et al., 2023 'Lost in the Middle') ===\n  Chunk  1/10 [START (Primacy)] -> Modeled recall:  93.0%\n  Chunk  3/10 [INNER          ] -> Modeled recall:  55.0%\n  Chunk  6/10 [DEAD MIDDLE    ] -> Modeled recall:  38.7%\n  Chunk  8/10 [INNER          ] -> Modeled recall:  55.0%\n  Chunk 10/10 [END (Recency)  ] -> Modeled recall:  93.0%"
+  },
+  "shareable": {
+    "notebook_shelf": "Campus Quad Lawn · Checkpoint #04",
+    "the_turn": "Once I coded the sliding lunch tray in Python, I stopped saying 'the AI forgot what I told it' — an AI cannot forget what it never stored; either my code pushed that message off the tray, or I buried it in the middle where attention goes to sleep.",
+    "x_thread": [
+      "1/ Your AI chatbot does not remember what you said 10 seconds ago. Every time you press Send, your app secretly copies your entire conversation from Message 1 and pastes the whole script onto a fixed-size lunch tray (the context window).",
+      "2/ For Checkpoint 04 on the Campus Quad of my AI University, I simulated sliding-window truncation and the Stanford 'Lost in the Middle' U-curve in 35 lines of Python.",
+      "3/ In Turn 1 of our test chat, the user says: 'My secret locker code is 7492.' By Turn 5, the 5-turn chat totals 50 words, but our toy tray only holds 24 words.",
+      "4/ To make room for Turn 5, the app silently shoves Turns 1, 2, and 3 off the back edge of the tray. When Turn 5 asks 'What was my locker code?', the model fails — because Turn 1 literally isn't in the HTTP request anymore.",
+      "5/ 'Fine,' developers say, 'I'll use a 128k or 1M context window so nothing ever falls off!' That's where the second trap hits: Lost in the Middle.",
+      "6/ When you stuff 10 chunks of text into a long prompt, the model does NOT read them equally. Look at the U-shaped recall curve from the lab:\n• Chunk 1/10 (Very Top): 93.0% recall\n• Chunk 6/10 (Dead Middle): 38.7% recall!\n• Chunk 10/10 (Very Bottom): 93.0% recall",
+      "7/ Just like a student cramming before an exam, the model remembers the first page (primacy) and the last page (recency), while the middle blurs out.",
+      "8/ Pro rule for every prompt you write: put core rules at the very top, background filler in the middle, and your #1 most important retrieved fact + question at the very bottom."
+    ],
+    "instagram_carousel": [
+      {
+        "slide": 1,
+        "headline": "The AI has 100% amnesia between messages.",
+        "body": "Campus Quad Cleared (#04): How the Context Window lunch tray actually works."
+      },
+      {
+        "slide": 2,
+        "headline": "The Fixed-Size Lunch Tray",
+        "body": "Every time you hit Send, the app re-sends Message 1 + Reply 1 + Message 2. When the tray fills up, Turn 1 ('locker code 7492') falls off the back edge."
+      },
+      {
+        "slide": 3,
+        "headline": "The 'Lost in the Middle' U-Curve",
+        "body": "Even when everything fits on a giant tray, attention is U-shaped:\n• Chunk 1 (Top): 93.0% recall\n• Chunk 6 (Dead Middle): 38.7% recall\n• Chunk 10 (Bottom): 93.0% recall"
+      },
+      {
+        "slide": 4,
+        "headline": "How to Pack Your Prompt Tray",
+        "body": "• Very Top: System Identity & Core Rules\n• Middle: Older Chat Turns & Background\n• Very Bottom: #1 Key Fact + Exact Question"
+      },
+      {
+        "slide": 5,
+        "headline": "The Turn",
+        "body": "An AI cannot forget what it never stored. Either your code pushed that fact off the tray, or you buried it in the dead middle."
+      }
+    ],
+    "reel_hook": "Voiceover: 'ChatGPT doesn't actually remember what you told it thirty seconds ago. Every time you hit send, the app secretly pastes your entire conversation onto a fixed-size lunch tray — and here's what happens when that tray gets full.'"
+  },
+  "hero_image": "hero.jpg",
+  "hero_caption": "Plate IV — The finite context tray: oldest tokens slip off the left edge while attention peaks sharply at the opening and closing edges.",
+  "reading_time": "8 min read",
+  "memory_hook": "An LLM has total amnesia between turns — your chat app re-sends the whole tray every turn, KV Prefix Caching saves 81% when the top stays frozen, and the middle of a giant tray is a recall dead zone.",
+  "memes": [
+    {
+      "format": "two_panel",
+      "kicker": "THE AMNESIA CHEF",
+      "title": "How You Think Chat Memory Works vs. What the API Sends",
+      "left_label": "WHAT IT FEELS LIKE",
+      "left_body": "“We've been talking for 20 minutes — it totally remembers my name, my codebase, and Turn 1!”",
+      "right_label": "ACTUAL HTTP PAYLOAD ON TURN 10",
+      "right_body": "POST /messages { messages: [Turn1, Reply1, Turn2, Reply2, ... Turn9, Reply9, Turn10] }\n“Who are you? Let me speed-read this entire script from line 1 again.”",
+      "punchline": "The model is 100% stateless. Every single turn re-sends the entire conversation history (which is why KV Prefix Caching is a superpower)."
+    },
+    {
+      "format": "three_stage",
+      "kicker": "KV CACHE HORROR STORY",
+      "title": "One Line of Code That 5x'd Your OpenAI/Anthropic Bill",
+      "panels": [
+        {
+          "head": "Line 1 of System Prompt",
+          "sub": "The Innocent Mistake",
+          "body": "`Current timestamp: 2026-11-27 11:24:09` placed at the very top of your system prompt."
+        },
+        {
+          "head": "What Happens to KV Cache",
+          "sub": "0% Cache Hit Rate",
+          "body": "Because byte #20 changes every second, the prefix hash mismatches on EVERY turn. Full recompute!"
+        },
+        {
+          "head": "The 1-Line Fix",
+          "sub": "81.0% Cheaper Instantly",
+          "body": "Freeze static rules + tools at the top; move live timestamps to the final user message."
+        }
+      ],
+      "punchline": "Prefix caching only works from Token 0 until the FIRST changed token. Freeze the top, put dynamic state at the bottom."
+    }
+  ],
+  "code_walkthrough": [
+    {
+      "step": "01",
+      "title": "FIFO Sliding Window Truncation (Why `7492` Vanishes)",
+      "lines": "Lines 16–30",
+      "code_snippet": "for msg in reversed(history):\n    cost = len(msg.split())\n    if used + cost <= max_words:\n        kept.append(msg); used += cost\n    else:\n        dropped.append(msg)",
+      "why_it_matters": "Walking backward from the newest turn packs the most recent messages onto the tray first. The instant `used + cost > max_words`, older messages (including Turn 1's locker code `7492`) are silently evicted — the model never even receives them.",
+      "what_if_removed": "Without budget management, your API call fails with `400 context_length_exceeded` the moment a long chat crosses the model's window limit."
+    },
+    {
+      "step": "02",
+      "title": "Multi-Turn Billing & The 81% KV Prefix Cache Discount",
+      "lines": "Lines 33–50",
+      "code_snippet": "if t == 1:\n    fresh_tokens += system_tokens + new_msg\nelse:\n    cached_prefix_tokens += prefix_so_far\n    fresh_tokens += new_msg",
+      "why_it_matters": "Across 10 turns, uncached chat bills `19,000` input tokens because Turn 1 is re-billed 10 times (`O(T^2)` total tokens!). With KV Prefix Caching (`0.1x` cost on cached prefix), the exact same 10-turn chat drops to `3,610` effective tokens (`81.0%` cheaper).",
+      "what_if_removed": "Mutating *anything* near the top of `prefix_so_far` (like a live clock or random ID) forces `cached_prefix_tokens = 0` on every turn."
+    },
+    {
+      "step": "03",
+      "title": "Quadratic Causal Attention Scaling `O(N^2)`",
+      "lines": "Lines 88–91",
+      "code_snippet": "for n in (1_000, 10_000, 100_000):\n    pairs = n * (n + 1) // 2",
+      "why_it_matters": "In causal self-attention, token `k` attends to all `k` tokens before it (`1 + 2 + ... + N = N(N+1)/2`). Scaling context 10x from `10k -> 100k` tokens multiplies attention pairs by **100x** (`50M -> 5.0B` pairs), driving up Time-To-First-Token (TTFT).",
+      "what_if_removed": "Treating a 1M context window as 'free unlimited RAM' causes 30-second prefill stalls and severe Context Rot."
+    },
+    {
+      "step": "04",
+      "title": "The Primacy/Recency U-Curve Placement Rule",
+      "lines": "Lines 53–61",
+      "code_snippet": "x = position_index / max(total_chunks - 1, 1)\nrecall = 0.38 + 2.2 * ((x - 0.5) ** 2)",
+      "why_it_matters": "This analytical curve reproduces Liu et al. (2023)'s empirical discovery: recall stays high (`~93%`) at the opening and closing edges (`x = 0` and `x = 1`) and sags sharply (`~38.7%`) in the middle (`x = 0.5`).",
+      "what_if_removed": "Dumping 40 retrieved RAG chunks in arbitrary order buries the single gold-nugget paragraph right in the middle dead zone."
+    }
+  ],
+  "deep_assignments": [
+    {
+      "level": "Builder",
+      "title": "Build a Smart Context Compactor (Instead of Blind FIFO Truncation)",
+      "goal": "Replace naive FIFO dropping in `lab_main.py` with a pinned-facts + rolling-summary compactor so Turn 1's `7492` survives a 20-turn conversation inside a strict 40-word budget.",
+      "what_you_prove": "How real production coding agents (Claude Code, Codex, OpenMausBot) stay coherent over 100-turn sessions without overflowing context.",
+      "agent_prompt": "I just completed Lesson 4 (Context Window, KV Prefix Caching & Lost-in-the-Middle) in `lessons/l0-context-window/lab_main.py`. Help me build `context_compactor.py` in pure Python 3 that upgrades naive FIFO truncation into a 3-tier memory harness: (1) Frozen Prefix (immutable system rules + pinned key-value facts), (2) Rolling Summary block (triggered when utilization crosses 75%), and (3) Active Recent Window. Run a 15-turn stress test with 3 critical facts planted in Turns 1–3 and verify 100% fact survival AND compute the KV prefix cache hit rate before vs after compaction."
+    },
+    {
+      "level": "Deep Dive",
+      "title": "Simulate the Timestamp Cache-Busting Disaster on a 50-Turn Agent",
+      "goal": "Extend `simulate_multiturn_billing` to model realistic Anthropic/OpenAI pricing (`$3/M` fresh, `$0.30/M` cached, `$3.75/M` cache write, `$15/M` output) with vs without a dynamic timestamp on Line 1.",
+      "what_you_prove": "The exact dollar difference per 1,000 agent runs caused by one single mutable line at the top of a system prompt.",
+      "agent_prompt": "Let's build a production LLM cost simulator `kv_cache_roi.py` for Lesson 4. Model a 30-turn coding agent with a 4,000-token system prompt + tool schemas and 500 tokens added per turn. Calculate exact USD spend across 1,000 sessions under 3 designs: (A) No prompt caching, (B) Prefix caching broken by a dynamic timestamp on Line 1, and (C) Properly ordered immutable prefix + dynamic state at the bottom (using realistic cache-write 1.25x and cache-read 0.1x pricing). Print a clean comparison table."
+    },
+    {
+      "level": "Systems",
+      "title": "Design a Prompt Budget Calculator for Reasoning Models",
+      "goal": "Build a CLI calculator that takes `model_context_limit`, `system_tokens`, `rag_tokens`, `expected_reasoning_tokens`, and `visible_output_tokens`, and warns when you risk silent truncation or Context Rot (>50% fill).",
+      "what_you_prove": "Why modern reasoning models burn hidden `<think>` tokens inside your context + `max_tokens` ceiling — and how to budget for them cleanly.",
+      "agent_prompt": "Help me create `prompt_budget_cli.py` (pure Python 3) based on Lesson 4's production budget formula: `Max_Window >= System + Tools + History + RAG + Reasoning_Tokens + Visible_Output`. Add preset profiles for 128k and 200k windows, warn when effective fill crosses 50% (Context Rot risk zone) or when `max_output_tokens` leaves <20% room after reasoning tokens, and include a U-curve optimal ordering formatter that puts critical rules at Top, retrieved docs in the middle ranked edges-out, and the active task at the very Bottom."
+    }
+  ]
+}

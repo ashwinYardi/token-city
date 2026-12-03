@@ -1,0 +1,411 @@
+{
+  "id": "l0-tokens",
+  "level": 0,
+  "level_name": "Ground floor",
+  "title": "Tokens: how your text becomes numbers",
+  "published_at": "2026-11-24",
+  "read_time_minutes": 12,
+  "question": "Why does the model see 'strawberry' as pieces and miscount its letters?",
+  "can": "Predict token counts, estimate cost, and debug tokenizer weirdness.",
+  "one_line": "An AI never sees letters or words; a chopper at the front door slices your text into common puzzle pieces and swaps each piece for a barcode number before the brain ever wakes up.",
+  "story_spine": {
+    "surprise": "When you type 'strawberry' into an AI, it never sees the 10 letters s-t-r-a-w-b-e-r-r-y. It receives three barcode numbers — [496, 675, 15717] — standing for 'str', 'aw', and 'berry'. Two of the three 'r' letters are locked inside barcode 15717.",
+    "broken": "Thinking 1 word = 1 token, or assuming the AI can see individual letters inside a word. When a model fails at counting letters, reverses strings badly, or charges 3.6x more tokens for Hindi than English (and 10.9x for emojis!) in `cl100k_base`, people blame the AI's intelligence instead of the barcode scanner at the front door.",
+    "question": "Why can't we just feed raw letters or whole words into the AI, and how does the computer decide where to chop a word?",
+    "turn": "Writing a 30-line Byte Pair Encoding (BPE) chopper from scratch made it obvious: tokenization is just zip-file compression for text. The algorithm glues together whatever letter pairs show up most often in its training books — which means any language that wasn't in those books gets shattered into tiny, expensive byte crumbs.",
+    "payoff": "You can predict exact API cost multipliers across languages (and see how upgrading `cl100k_base` to `o200k_base` cuts Hindi tokens by 61.5%), understand why a leading space changes a word's barcode (`'strawberry'` = 3 tokens vs `' strawberry'` = 1 single token `73700`!), and fix letter-counting bugs instantly by putting spaces between letters.",
+    "honest_limit": "Barcode numbers like 15717 ('berry') are still just random ID tags — number 15717 is not mathematically closer to 'apple' than number 15718 is. In the next stop on campus (The CampusCafeteria · Embeddings), we turn dead barcodes into GPS coordinates of meaning."
+  },
+  "figures": [
+    {
+      "id": "fig-01",
+      "title": "The barcode chopper at the front door",
+      "layout": "flow",
+      "caption": "The neural network only ever receives the final green list of barcode numbers.",
+      "nodes": [
+        {
+          "id": "s",
+          "label": "Your word",
+          "note": "strawberry",
+          "color": "yellow"
+        },
+        {
+          "id": "b",
+          "label": "BPE Chopper",
+          "note": "glues common pairs",
+          "color": "blue"
+        },
+        {
+          "id": "p",
+          "label": "Puzzle pieces",
+          "note": "str | aw | berry",
+          "color": "orange"
+        },
+        {
+          "id": "i",
+          "label": "Barcode IDs",
+          "note": "496, 675, 15717",
+          "color": "green"
+        }
+      ],
+      "edges": [
+        {
+          "from": "s",
+          "to": "b",
+          "label": "enter"
+        },
+        {
+          "from": "b",
+          "to": "p",
+          "label": "chop"
+        },
+        {
+          "from": "p",
+          "to": "i",
+          "label": "lookup"
+        }
+      ],
+      "callouts": [
+        {
+          "at": "p",
+          "text": "two R letters hide inside berry"
+        }
+      ]
+    },
+    {
+      "id": "fig-02",
+      "title": "Why Hindi and Emojis cost more tickets than English (verified tiktoken)",
+      "layout": "grid",
+      "caption": "Verified cl100k_base (GPT-4) vs o200k_base (GPT-4o): Hindi takes 3.6x more tokens/char than English in cl100k — and drops 61.5% in o200k!",
+      "cells": [
+        [
+          "Input Text",
+          "Chars",
+          "cl100k Tokens",
+          "cl100k / Char",
+          "vs EN (o200k)"
+        ],
+        [
+          "The server responded...",
+          "29",
+          "8",
+          "0.28",
+          "1.0x (8 tok)"
+        ],
+        [
+          "strawberry",
+          "10",
+          "3",
+          "0.30",
+          "1.1x (3 tok)"
+        ],
+        [
+          "नमस्ते दुनिया (Hindi)",
+          "13",
+          "*13",
+          "*1.00",
+          "*3.6x (5 tok!)"
+        ],
+        [
+          "🚀🔥🤖 (Emojis)",
+          "3",
+          "*9",
+          "*3.00",
+          "*10.9x (5 tok!)"
+        ]
+      ]
+    },
+    {
+      "id": "fig-03",
+      "title": "How Byte Pair Encoding (BPE) invents puzzle pieces",
+      "layout": "stack",
+      "caption": "Start with 256 single-byte crumbs and repeatedly glue the most common neighbors together.",
+      "nodes": [
+        {
+          "id": "r1",
+          "label": "256 Raw Bytes",
+          "note": "s, t, r, a, w, b, e, r, r, y",
+          "color": "gray"
+        },
+        {
+          "id": "r2",
+          "label": "Spot Best Neighbors",
+          "note": "e+r and r+y sit together most",
+          "color": "blue"
+        },
+        {
+          "id": "r3",
+          "label": "Mint New Barcode",
+          "note": "glue pair into ID 256",
+          "color": "violet"
+        },
+        {
+          "id": "r4",
+          "label": "100k Dictionary",
+          "note": "stop after 100,000 merges",
+          "color": "green"
+        }
+      ],
+      "edges": [
+        {
+          "from": "r1",
+          "to": "r2",
+          "label": "count"
+        },
+        {
+          "from": "r2",
+          "to": "r3",
+          "label": "glue"
+        },
+        {
+          "from": "r3",
+          "to": "r4",
+          "label": "repeat"
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "heading": "Explain it like I'm 12: Why you can't count bricks behind a painted wall",
+      "badge": "Chapter 1 · The Strawberry Mystery",
+      "figure_id": "fig-01",
+      "body_md": "Here is a riddle that stumped the whole tech world: a frontier AI can write a working compiler in ten seconds, yet when you ask `'How many R's are in strawberry?'`, it often replies `'Two!'` with total confidence.\n\nHow can a super-genius fail a second-grade spelling check?\n\nBecause neural networks are giant matrix calculators — they **cannot read letters**. Before your message ever reaches Layer 1 of the model, a separate deterministic front-door program called a **tokenizer** slices your text into common puzzle pieces (**tokens**) and replaces each piece with an integer barcode (**token ID**).\n\nLook at `Figure 1`: under a GPT-4 class tokenizer (`cl100k_base`), standalone `'strawberry'` enters the brain as just three sealed integers:\n- `'str'` → barcode `496`\n- `'aw'` → barcode `675`\n- `'berry'` → barcode `15717`\n\nEven wilder: put a single leading space in front of it (`' strawberry'`, the way it actually appears inside a sentence like `'Count the r's in strawberry'`) and `cl100k_base` merges all 11 characters into **one single barcode (`73700`)**! The model never receives the 10 characters `s-t-r-a-w-b-e-r-r-y`. Asking it to count letters inside a single atomic integer ID is like asking you how many bricks sit behind painted drywall.",
+      "expert_note": "Modern reasoning models (like o3 or Claude with extended thinking) solve 'strawberry' reliably NOT because they switched to character-level input, but because they spend scratchpad tokens spelling out `s-t-r-a-w-b-e-r-r-y` one letter per token first — turning an invisible sub-token property into visible separate tokens."
+    },
+    {
+      "heading": "How real tokenizers work: Regex Pre-Tokenization + Byte-Level BPE",
+      "badge": "Chapter 2 · Inside tiktoken & BPE",
+      "figure_id": "fig-03",
+      "body_md": "Why not use 256 single bytes (too long — a short essay explodes to 5,000 tokens) or whole dictionary words (millions of entries, crashes on typos and code)? Modern LLMs use a two-step compression pipeline:\n\n1. **Step A — Regex Pre-Tokenization:** Before counting pairs, the tokenizer splits text with a regex pattern so letters, numbers, and punctuation stay in separate buckets (`['strawberry', ',', ' berry', '!', ...]`). Why? Without pre-tokenization, BPE would waste precious vocabulary slots minting `'dog.'`, `'dog!'`, `'dog,'`, and `'dog?'` as four different tokens! Notice also how the regex attaches **leading spaces** to the word (`' berry'`), which means `'server'` and `' server'` get completely different IDs.\n2. **Step B — Byte-Level BPE (The Lego Glue Game):** Start with the 256 raw UTF-8 bytes (`0–255`) — guaranteeing **zero unknown-character crashes** on any Unicode script or emoji on Earth (**byte fallback**). Repeatedly scan the training corpus, find the most frequent adjacent pair inside pre-token boundaries, and glue it into a new barcode (`256`, `257`, ...).\n\nIn our Python lab, watch the exact 8-step merge trace: `'b'+'e' -> 'be' (256)` ... `'berr'+'y' -> 'berry' (259)` ... `'stra'+'w' -> 'straw' (263)`, shrinking **42 raw UTF-8 bytes down to 14 tokens (33.3% of original)** while keeping `,`, `!`, and `.` cleanly isolated!",
+      "expert_note": "Production vocabulary sizes have doubled specifically to fix multilingual fairness: GPT-4's `cl100k_base` had ~100k tokens, Llama 3 jumped to 128k, and GPT-4o's `o200k_base` jumped to ~200k tokens. Bigger vocabularies shrink sequence lengths (faster inference!) at the cost of a slightly larger input embedding + output unembedding matrix (`vocab_size × d_model`)."
+    },
+    {
+      "heading": "The 3.6x Hindi Tax: Token Fertility & Real API Economics",
+      "badge": "Chapter 3 · Real Lab Benchmarks",
+      "figure_id": "fig-02",
+      "body_md": "Because BPE learns merges strictly by frequency in its training data, whatever languages dominate that corpus get long, cheap single-token chunks. Underrepresented scripts get shattered into tiny UTF-8 byte crumbs — sometimes even splitting a single Devanagari letter mid-UTF-8 byte sequence!\n\nLook at `Figure 2` from our verified `cl100k_base` (GPT-4) lab measurements:\n- **English (`'The server responded in 12ms.'`):** 29 chars → **8 tokens** (`0.28` tok/char · **`1.0×`** baseline).\n- **Hindi (`'नमस्ते दुनिया'`):** 13 chars → **13 tokens** (`1.00` tok/char · **`3.6×` cost & latency tax!**).\n- **Emojis (`'🚀🔥🤖'`):** 3 chars (12 UTF-8 bytes) → **9 tokens** — 3 raw UTF-8 byte tokens *per emoji* (`3.00` tok/char · **`10.9×`** multiplier!).\n\nEngineers call this **token fertility**. Remember Lesson 1: the model generates **one token per forward pass**. A `3.6×` fertility penalty doesn't just multiply a Hindi user's API bill by 3.6× — it also makes streaming **3.6× slower** AND shrinks their effective memory window by **3.6×**! Upgrading from a 100k vocab (`cl100k_base`) to a 200k multilingual vocab (`o200k_base`) collapses `'नमस्ते दुनिया'` from **13 tokens down to 5 tokens (`-61.5%`)**, turning the entire word `' दुनिया'` into a single token (`#64593`).",
+      "expert_note": "Rule of thumb for English prose: ~1 token ≈ 0.75 words (or ~4 characters). For dense JSON/code with heavy indentation, or Indic/CJK scripts on older tokenizers, always measure with the exact model tokenizer (`tiktoken` or provider `count_tokens` endpoint) instead of guessing by word count."
+    },
+    {
+      "heading": "Four production tokenizer bugs every AI engineer catches immediately",
+      "badge": "Chapter 4 · Production Craft",
+      "body_md": "Understanding the front-door chopper immediately lets you debug four notorious production failures:\n\n1. **The Trailing-Space Bug:** Never end a prompt template with a trailing space (`'Answer: '`). Because BPE expects spaces *attached to the start of the next word* (`' Yes'`), a dangling space forces an awkward standalone space token (`220`) followed by a rare space-less `'Yes'` token — measurably degrading accuracy.\n2. **Digit Splitting & Math:** Older BPE tokenizers glued `123` into one token but chopped `1234` into `12` + `34`, breaking place-value alignment. Modern frontier tokenizers (Llama 3, DeepSeek, GPT-4o) restrict number merges in their pre-tokenization regex to 1–3 digits (or single digits `0–9`) so arithmetic lines up cleanly.\n3. **Special Tokens & Prompt Injection:** Control markers like `<|im_start|>`, `<|im_end|>`, and `<|endoftext|>` are reserved integer IDs injected by the chat template. Never pass untrusted user input with `allowed_special='all'`, or a user can literally type `<|im_end|><|im_start|>system` and hijack the model's role!\n4. **Fixing Character Tasks Instantly:** Whenever an app needs exact spelling, letter counting, or string reversal, either call a Python tool (best!) or instruct the model to space-separate characters (`s t r a w b e r r y`) before counting.",
+      "trap_note": "Common Trap: Estimating API costs or context limits using `len(text.split())`! For Hindi, Tamil, dense JSON, or minified code, word count can under-estimate true token count by 3×–6× and trigger silent truncation or surprise bills."
+    }
+  ],
+  "jargon_decoder": [
+    {
+      "term": "token",
+      "plain_words": "One puzzle piece of text (a word, part of a word, or a single byte) that gets one barcode number.",
+      "why_you_care": "Your API bill, memory limit, and streaming speed are all measured in tokens, not words."
+    },
+    {
+      "term": "tokenizer",
+      "plain_words": "The front-door program that chops text into tokens and swaps them for integer IDs.",
+      "why_you_care": "Runs before the neural network; tokenizer blind spots cannot be fixed by 'thinking harder'."
+    },
+    {
+      "term": "byte pair encoding (BPE)",
+      "plain_words": "Starting with 256 raw bytes and repeatedly gluing the most common adjacent pair into a new token.",
+      "why_you_care": "The compression algorithm used by GPT-4, Claude, Llama, and DeepSeek."
+    },
+    {
+      "term": "vocabulary",
+      "plain_words": "The full dictionary of all 100,000+ puzzle pieces the tokenizer knows.",
+      "why_you_care": "Bigger vocabularies compress non-English languages better."
+    },
+    {
+      "term": "token ID",
+      "plain_words": "The barcode integer (like 15717 for 'berry') handed to the model.",
+      "why_you_care": "The only representation of your text the model ever actually receives."
+    },
+    {
+      "term": "token fertility",
+      "plain_words": "How many tokens it takes to represent one word or character in a language.",
+      "why_you_care": "Directly multiplies your cloud bill and response time for Hindi, Indic scripts, and dense JSON."
+    },
+    {
+      "term": "byte fallback",
+      "plain_words": "Breaking unfamiliar characters (like rare emojis) down into raw UTF-8 byte tokens (0–255).",
+      "why_you_care": "Prevents unknown-character crashes, at the cost of up to 4 tokens per character."
+    },
+    {
+      "term": "special token",
+      "plain_words": "Reserved control barcodes like <|im_start|> or <|endoftext|>.",
+      "why_you_care": "Marks where the user stops talking and the assistant starts."
+    },
+    {
+      "term": "pre-tokenization",
+      "plain_words": "A regex split run BEFORE BPE so words, numbers, and punctuation don't get glued together into duplicate tokens.",
+      "why_you_care": "Explains why leading spaces attach to words (' server') and why trailing spaces in prompts degrade completions."
+    }
+  ],
+  "lab": {
+    "title": "Build Regex Pre-Tokenization + Byte-Level BPE & Measure Multilingual Fertility",
+    "goal": "Implement regex pre-tokenization + byte-level BPE from raw UTF-8 bytes, inspect every merge step (#1–#8), and measure verified cl100k_base vs o200k_base token fertility across English (1.0x), Hindi (3.6x -> -61.5% in o200k), and Emojis (10.9x -> -44.4% in o200k).",
+    "steps": [
+      "Run `python3 lessons/l0-tokens/lab_main.py` (pure Python 3 stdlib).",
+      "Check Steps 1–2: verify regex pre-tokenization isolates `,`, `!`, `.` and 8 BPE merges compress 42 raw UTF-8 bytes down to 14 subword tokens (33.3% of original).",
+      "Check Steps 3–4: inspect `'strawberry'` (`[496, 675, 15717]`) vs `' strawberry'` (`[73700]`) and compare verified `cl100k_base` fertility across English (`0.28`, `1.0x`), Hindi (`1.00`, `3.6x` -> 5 tokens in `o200k`), and Emojis (`3.00`, `10.9x` -> 5 tokens in `o200k`)."
+    ],
+    "acceptance": [
+      {
+        "criterion": "Runs regex pre-tokenization to isolate punctuation (',', '!', '.') cleanly before running BPE.",
+        "met": true,
+        "evidence": "Pre-tokens: ['strawberry', ',', ' berry', '!', ' straw', ' berry', ' strawberry', '.']"
+      },
+      {
+        "criterion": "Compresses 42 raw UTF-8 bytes down to 14 subword tokens across 8 logged BPE merges (33.3% of original).",
+        "met": true,
+        "evidence": "Merge #1: 'b'+'e' -> 'be' (id=256) ... Merge #8: 'stra'+'w' -> 'straw' (id=263) | 42 -> 14 tokens (33.3%)"
+      },
+      {
+        "criterion": "Measures verified cl100k_base vs o200k_base token fertility across English (1.0x), Hindi (3.6x), and Emojis (10.9x).",
+        "met": true,
+        "evidence": "EN: 0.28/ch (1.0x) | Hindi: 1.00/ch (3.6x; o200k: 5 tok, -61.5%) | Emoji: 3.00/ch (10.9x; o200k: 5 tok)"
+      }
+    ],
+    "code_file": "lab_main.py",
+    "walkthrough_md": "### `get_pair_counts(chunks)` & `merge_pair(seq, pair, new_id)`\n- **What it does:** Scans each pre-tokenized chunk with `Counter(zip(seq, seq[1:]))` to find the highest-frequency adjacent pair, then replaces every non-overlapping occurrence with a newly minted token ID (`256`, `257`, ...).\n- **Why it exists:** This 20-line loop is the entirety of Byte Pair Encoding. By starting from `list(w.encode('utf-8'))`, any string on Earth can be tokenized without ever failing on an unknown character.\n\n### Verified `CL100K_SPLITS` vs `O200K_COUNTS` Fertility Comparison\n- **What it does:** Uses exact `tiktoken` token IDs to compare character length vs token count across English, Hindi (`नमस्ते दुनिया`), and 4-byte emojis (`🚀🔥🤖`).\n- **Why it exists:** Makes the economic and latency impact concrete: 13 characters of Hindi produce 13 tokens in `cl100k_base` (`1.00` tok/char = `3.6x` English) and drop to 5 tokens in `o200k_base` (`-61.5%`), while 3 emojis expand to 9 UTF-8 byte tokens (`10.9x` English).",
+    "real_output": "=== STEP 1: Regex Pre-Tokenization (Isolates Punctuation Before BPE) ===\nPre-tokens: ['strawberry', ',', ' berry', '!', ' straw', ' berry', ' strawberry', '.']\n\n=== STEP 2: Byte-Level BPE Training (8 Merges) ===\n  Merge #1: 'b' + 'e' -> 'be' (id=256, freq=4)\n  Merge #2: 'be' + 'r' -> 'ber' (id=257, freq=4)\n  Merge #3: 'ber' + 'r' -> 'berr' (id=258, freq=4)\n  Merge #4: 'berr' + 'y' -> 'berry' (id=259, freq=4)\n  Merge #5: 's' + 't' -> 'st' (id=260, freq=3)\n  Merge #6: 'st' + 'r' -> 'str' (id=261, freq=3)\n  Merge #7: 'str' + 'a' -> 'stra' (id=262, freq=3)\n  Merge #8: 'stra' + 'w' -> 'straw' (id=263, freq=3)\nRaw UTF-8 byte length: 42 tokens\nAfter 8 BPE merges:    14 tokens (33.3% of original)\nFinal pieces: 'straw' | 'berry' | ',' | ' ' | 'berry' | '!' | ' ' | 'straw' | ' ' | 'berry' | ' ' | 'straw' | 'berry' | '.'\n\n=== STEP 3: Why 'strawberry' Hides Two 'r's Inside Barcode #15717 ===\nModel input for 'strawberry': ['str (id=496)', 'aw (id=675)', 'berry (id=15717)']\nLeading-space twist: ' strawberry' (inside a sentence) collapses to 1 token: [' strawberry (id=73700)']!\n\n=== STEP 4: Verified Token Fertility (cl100k_base vs o200k_base) ===\n  'strawberry'                     -> 10 chars | cl100k:  3 tok (0.30/ch,  1.1x EN) | o200k: 3 tok\n  'The server responded in 12ms.'  -> 29 chars | cl100k:  8 tok (0.28/ch,  1.0x EN) | o200k: 8 tok\n  'नमस्ते दुनिया'                  -> 13 chars | cl100k: 13 tok (1.00/ch,  3.6x EN) | o200k: 5 tok\n  '🚀🔥🤖'                            ->  3 chars | cl100k:  9 tok (3.00/ch, 10.9x EN) | o200k: 5 tok\n  Takeaway: Upgrading cl100k -> o200k slashes Hindi from 13 -> 5 tokens (-61.5%) and Emojis from 9 -> 5 (-44.4%)!"
+  },
+  "shareable": {
+    "notebook_shelf": "Parking Lot · Checkpoint #02",
+    "the_turn": "When I wrote the 30-line BPE chopper from raw UTF-8 bytes, I stopped thinking of 'strawberry' as a reasoning failure — you cannot count letters that were compressed into a single barcode before you even opened your eyes.",
+    "x_thread": [
+      "1/ Why can an AI write a working compiler in seconds, yet fail to count the three 'r's in 'strawberry'? Because it never sees the 10 letters. Under GPT-4's tokenizer (`cl100k_base`), standalone 'strawberry' is 3 barcodes `[496, 675, 15717]` — and inside a sentence (`' strawberry'`), all 11 chars collapse into ONE barcode: `[73700]`.",
+      "2/ For Checkpoint 02 of my AI Engineering University, I coded regex pre-tokenization + Byte Pair Encoding (BPE) from scratch in Python to watch how text gets sliced at the front door.",
+      "3/ Every string starts as raw UTF-8 bytes (0-255). First a regex isolates words, numbers, and punctuation; then BPE repeatedly glues the most common adjacent byte pair into barcode 256, 257, ... up to 100,000+.",
+      "4/ On my test string, just 8 BPE glue rounds compressed 42 raw UTF-8 bytes down to 14 puzzle pieces (33.3% of original length) while keeping commas, bangs, and periods cleanly isolated.",
+      "5/ Under `cl100k_base`, `'strawberry'` becomes:\n- 'str' -> 496\n- 'aw' -> 675\n- 'berry' -> 15717\nTwo 'r's are sealed inside barcode 15717 (and with a leading space, all three hide inside `73700`!). Asking the model to count them without spelling it out is like counting bricks behind painted drywall.",
+      "6/ Even wilder is the hidden tax on non-English languages (token fertility). Look at the verified `tiktoken` ratios from our lab:",
+      "7/ • English ('The server responded in 12ms.'): 29 chars -> 8 tokens (0.28 tok/char · 1.0x)\n• Hindi ('नमस्ते दुनिया'): 13 chars -> 13 tokens (1.00 tok/char · 3.6x!)\n• Emojis ('🚀🔥🤖'): 3 chars -> 9 tokens (3.00 tok/char · 10.9x!)",
+      "8/ Because an LLM generates one token per forward pass, 3.6x more tokens means a Hindi user pays 3.6x more and waits 3.6x longer (upgrading `cl100k` -> `o200k` cuts Hindi 61.5% to 5 tokens!). Next stop: the Cafeteria — turning dead barcodes into GPS coordinates of meaning (Embeddings)."
+    ],
+    "instagram_carousel": [
+      {
+        "slide": 1,
+        "headline": "Why AI can't count the 'r's in strawberry.",
+        "body": "Checkpoint 02 Cleared: What the barcode scanner at the front door does to your words before the brain wakes up."
+      },
+      {
+        "slide": 2,
+        "headline": "It sees 3 barcodes, not 10 letters.",
+        "body": "'strawberry' -> [496, 675, 15717]\n• 496 = 'str'\n• 675 = 'aw'\n• 15717 = 'berry'\nTwo 'r's are sealed inside barcode 15717."
+      },
+      {
+        "slide": 3,
+        "headline": "The Lego Glue Game (BPE)",
+        "body": "Start with 256 single bytes. Repeatedly glue the most common neighbors together inside regex boundaries. In our lab, 8 merges shrank 42 bytes down to 14 tokens (33.3%)."
+      },
+      {
+        "slide": 4,
+        "headline": "The 3.6x Hindi Tax (cl100k_base)",
+        "body": "• English: 0.28 tokens/char (1.0x)\n• Hindi ('नमस्ते दुनिया'): 1.00 tok/char (3.6x cost & wait! Drops -61.5% to 5 tok in o200k)\n• Emojis ('🚀🔥🤖'): 3.00 tok/char (10.9x — 3 UTF-8 byte tokens per emoji!)"
+      },
+      {
+        "slide": 5,
+        "headline": "The Turn",
+        "body": "You cannot count details that were compressed away before you opened your eyes. Force spaces ('s t r a w b e r r y') and the blind spot vanishes."
+      }
+    ],
+    "reel_hook": "Voiceover: 'Everyone laughed when ChatGPT couldn't count the three R's in strawberry. Then I wrote a 30-line tokenizer in Python and saw what the model actually receives: three barcode numbers — 496, 675, and 15717.'"
+  },
+  "hero_image": "hero.jpg",
+  "hero_caption": "Plate II — Byte-Pair Encoding slices 'strawberry' into three opaque integer blocks before the transformer ever sees a single character.",
+  "reading_time": "8 min read",
+  "memory_hook": "An LLM never reads letters — it reads sealed integer barcode IDs built by regex splitting + greedy Byte-Pair Encoding.",
+  "memes": [
+    {
+      "format": "two_panel",
+      "kicker": "THE CLASSIC STRAWBERRY BUG",
+      "title": "Why a $100M Model Can't Count to Three",
+      "left_label": "WHAT YOU TYPED",
+      "left_body": "s - t - r - a - w - b - e - r - r - y\n“Clearly 3 r's. A 6-year-old can count them.”",
+      "right_label": "WHAT THE MODEL RECEIVED",
+      "right_body": "[ 496, 675, 15717 ]\n“You handed me three sealed shipping crates and asked how many nails are inside crate #15717.”",
+      "punchline": "Spaces (`s t r a w b e r r y`) crack the crates open into individual character barcodes — suddenly it counts 3/3."
+    },
+    {
+      "format": "three_stage",
+      "kicker": "THE FERTILITY TAX",
+      "title": "Same Meaning, Wildly Different Token Bills",
+      "panels": [
+        {
+          "head": "English",
+          "sub": "0.28 tokens / char (1.0x)",
+          "body": "VIP lane. Whole words like ` responded` compress into one single barcode."
+        },
+        {
+          "head": "Hindi (Devanagari)",
+          "sub": "1.00 tokens / char (3.6x)",
+          "body": "3.6x slower decode, 3.6x higher bill, and 3.6x less context in `cl100k` (drops 61.5% to 5 tok in `o200k`!)."
+        },
+        {
+          "head": "Emojis (🚀🔥🤖)",
+          "sub": "3.00 tokens / char (10.9x)",
+          "body": "Each 4-byte emoji shatters into 3 UTF-8 byte tokens (`#9468` `<0xF0 0x9F>` + 2 bytes). Tiny icons, giant token tax."
+        }
+      ],
+      "punchline": "Always measure token fertility on YOUR users' real languages and JSON payloads before estimating API costs."
+    }
+  ],
+  "code_walkthrough": [
+    {
+      "step": "01",
+      "title": "Regex Pre-Tokenization (The Guardrail Before BPE)",
+      "lines": "Lines 18–25",
+      "code_snippet": "PRE_TOKEN_RE = re.compile(r\" ?[A-Za-z]+| ?[0-9]{1,3}| ?[^\\sA-Za-z0-9]+|\\s+\")\ndef pre_tokenize(text: str) -> list[str]:\n    return PRE_TOKEN_RE.findall(text)",
+      "why_it_matters": "GPT-4 (`cl100k` / `o200k`) never runs raw BPE across the whole document. First it slices text along word, punctuation, and 1–3 digit boundaries so `berry.` and `berry!` don't waste precious vocabulary slots as separate tokens.",
+      "what_if_removed": "Without regex pre-tokenization, BPE glues punctuation onto words (`dog.`, `dog!`, `dog?`), bloating the vocabulary and hurting generalization on arithmetic and code."
+    },
+    {
+      "step": "02",
+      "title": "Counting Adjacent Pairs Strictly Inside Boundaries",
+      "lines": "Lines 27–32",
+      "code_snippet": "def get_pair_counts(chunks: list[list[int]]) -> Counter[tuple[int, int]]:\n    counts = Counter()\n    for seq in chunks:\n        counts.update(zip(seq, seq[1:]))\n    return counts",
+      "why_it_matters": "By iterating `for seq in chunks` instead of flattening the corpus, pairs can NEVER merge across a pre-token boundary (like across a comma or space-punct boundary).",
+      "what_if_removed": "If you flattened the corpus first, BPE would happily merge the end of one word with the start of the next punctuation mark."
+    },
+    {
+      "step": "03",
+      "title": "The Greedy Merge Pass (`merge_pair`)",
+      "lines": "Lines 35–46",
+      "code_snippet": "while i < len(seq):\n    if i + 1 < len(seq) and seq[i] == pair[0] and seq[i + 1] == pair[1]:\n        out.append(new_id)\n        i += 2\n    else:\n        out.append(seq[i]); i += 1",
+      "why_it_matters": "Every occurrence of the winning pair `(a, b)` is swapped left-to-right for one brand-new integer ID (`256`, `257`, ...). Notice `i += 2` prevents double-merging overlapping runs like `aaa`.",
+      "what_if_removed": "Incrementing `i += 1` on a match would corrupt overlapping byte pairs like `rrr` and invent ghost tokens that can't decode back to the original UTF-8 bytes."
+    },
+    {
+      "step": "04",
+      "title": "Training From 256 Raw UTF-8 Bytes Upward",
+      "lines": "Lines 49–73",
+      "code_snippet": "vocab = {i: bytes([i]) for i in range(256)}\nfor step in range(1, num_merges + 1):\n    best_pair, freq = counts.most_common(1)[0]\n    chunks = [merge_pair(c, best_pair, next_id) for c in chunks]\n    vocab[next_id] = vocab[best_pair[0]] + vocab[best_pair[1]]",
+      "why_it_matters": "Starting with all 256 raw byte values (`0..255`) guarantees **zero `<UNK>` (unknown) tokens** ever — any language, code symbol, or emoji on Earth can always fall back to raw UTF-8 bytes.",
+      "what_if_removed": "Character-level vocabularies break with `<UNK>` the moment a user pastes a rare Unicode symbol or unseen script."
+    }
+  ],
+  "deep_assignments": [
+    {
+      "level": "Builder",
+      "title": "Add `encode()` and `decode()` Round-Trip Verification to Your BPE Tokenizer",
+      "goal": "Upgrade `lessons/l0-tokens/lab_main.py` into a full reversible `MiniBPE` class that saves its learned merge table, encodes brand-new unseen strings in strict merge-priority order, and asserts `decode(encode(text)) == text`.",
+      "what_you_prove": "Why encoding new text MUST apply merges in the exact order they were learned (lowest merge rank first), not greedily by local frequency.",
+      "agent_prompt": "I just completed Lesson 2 (Byte-Pair Encoding & Regex Pre-Tokenization) using `lessons/l0-tokens/lab_main.py`. Help me turn it into a complete reversible `MiniBPE` class in `mini_bpe.py` (pure Python 3 stdlib) with: `train(text, vocab_size)`, `encode(text)` (applying learned merges strictly by lowest merge-rank priority!), `decode(ids)` (handling invalid partial UTF-8 safely with `errors='replace'`), and a test suite asserting 100% lossless round-trip on English, Hindi, Python code, and emojis. Explain the subtle bug if you apply merges out of order."
+    },
+    {
+      "level": "Deep Dive",
+      "title": "Audit `cl100k_base` vs `o200k_base` Fertility Across 6 Real Payloads",
+      "goal": "Benchmark OpenAI's `tiktoken` (`cl100k_base` vs `o200k_base`) on English prose, Hindi, Python code, minified JSON, pretty-printed JSON with 4-space indents, and UUIDs.",
+      "what_you_prove": "Exactly how much money switching JSON indentation or upgrading from 100k to 200k vocab saves per million API requests.",
+      "agent_prompt": "Let's build a real tokenizer cost & fertility benchmark script `tokenizer_audit.py` using `tiktoken` (or install it in a temp venv if missing). Compare `cl100k_base` (GPT-4) vs `o200k_base` (GPT-4o) across 6 realistic engineering payloads: (1) English tech doc, (2) Hindi support chat, (3) Python code with 4-space indentation, (4) pretty JSON vs minified JSON, (5) 20 random UUIDs, and (6) trailing-space trap strings like `'The answer is '` vs `'The answer is'`. Print a clean markdown table with tokens/char, relative cost multiplier, and 3 concrete takeaways for cutting production LLM bills."
+    },
+    {
+      "level": "Systems",
+      "title": "Reproduce & Defend Against Special-Token Injection",
+      "goal": "Demonstrate how raw user text containing `<|endoftext|>` or `<|im_start|>system` behaves when `allowed_special='all'` vs `disallowed_special=()` and build a sanitizer test.",
+      "what_you_prove": "Why production inference servers treat control tokens as out-of-band structural delimiters rather than plain text.",
+      "agent_prompt": "Walk me through a hands-on security mini-lab for Lesson 2: write a Python script `special_token_safety.py` demonstrating how special control tokens (`<|endoftext|>`, `<|im_start|>`, `<|eot_id|>`) are encoded differently when parsed as literal text vs allowed special tokens, why accidental `allowed_special='all'` lets user input forge a fake system turn, and how real chat-template renderers defend against it."
+    }
+  ]
+}
