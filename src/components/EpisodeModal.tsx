@@ -80,13 +80,14 @@ export const EpisodeModal: React.FC<Props> = ({
   onLaunchArena,
   onOpenAchievement,
 }) => {
-  const initialTab: MissionStep = !progress.lessonDone
-    ? 1
-    : !progress.practicalDone
-      ? 2
-      : 3;
+  // Strict sequential unlock inside an episode (if badge already won, all 3 stay open for replay)
+  const step2Unlocked = progress.lessonDone || Boolean(badge);
+  const step3Unlocked = (progress.lessonDone && progress.practicalDone) || Boolean(badge);
+
+  const initialTab: MissionStep = !step2Unlocked ? 1 : !step3Unlocked ? 2 : 3;
 
   const [tab, setTab] = useState<MissionStep>(initialTab);
+  const [stepHint, setStepHint] = useState<string | null>(null);
   const [deepOpen, setDeepOpen] = useState(false);
   const [codeWalkOpen, setCodeWalkOpen] = useState(false);
   const [jargonOpen, setJargonOpen] = useState(false);
@@ -97,6 +98,22 @@ export const EpisodeModal: React.FC<Props> = ({
   const [showFullCode, setShowFullCode] = useState(false);
 
   const lesson = LESSONS_DATA[episode.id];
+
+  const handleSelectTab = (target: MissionStep) => {
+    if (target === 2 && !step2Unlocked) {
+      sfx.locked();
+      setStepHint('Finish Mission 1 (click “Got the Trick — Unlock Mission 2” below) first!');
+      return;
+    }
+    if (target === 3 && !step3Unlocked) {
+      sfx.locked();
+      setStepHint('Run & verify the Python Lab in Mission 2 first to forge your tool and unlock the 3D Test!');
+      return;
+    }
+    setStepHint(null);
+    sfx.click();
+    setTab(target);
+  };
 
   const copyText = async (id: string, text: string) => {
     try {
@@ -117,6 +134,7 @@ export const EpisodeModal: React.FC<Props> = ({
     );
     if (ok) {
       setVerifyError('');
+      setStepHint(null);
       sfx.good();
       onCompletePractical();
       setTab(3);
@@ -151,17 +169,14 @@ export const EpisodeModal: React.FC<Props> = ({
             </button>
           </div>
 
-          {/* 3-Mission Stepper Bar */}
+          {/* 3-Mission Sequential Stepper Bar */}
           <div className="mission-stepper" role="tablist">
             <button
               type="button"
               role="tab"
               aria-selected={tab === 1}
               className={`step-tab ${tab === 1 ? 'active' : ''} ${progress.lessonDone ? 'done' : ''}`}
-              onClick={() => {
-                sfx.click();
-                setTab(1);
-              }}
+              onClick={() => handleSelectTab(1)}
             >
               <span className="step-num mono-num">{progress.lessonDone ? '✓' : '1'}</span>
               <span className="step-meta">
@@ -174,16 +189,15 @@ export const EpisodeModal: React.FC<Props> = ({
               type="button"
               role="tab"
               aria-selected={tab === 2}
-              className={`step-tab ${tab === 2 ? 'active' : ''} ${progress.practicalDone ? 'done' : ''}`}
-              onClick={() => {
-                sfx.click();
-                setTab(2);
-              }}
+              className={`step-tab ${tab === 2 ? 'active' : ''} ${progress.practicalDone ? 'done' : ''} ${!step2Unlocked ? 'locked-step' : ''}`}
+              onClick={() => handleSelectTab(2)}
             >
-              <span className="step-num mono-num">{progress.practicalDone ? '✓' : '2'}</span>
+              <span className="step-num mono-num">
+                {progress.practicalDone ? '✓' : !step2Unlocked ? <Lock size={13} /> : '2'}
+              </span>
               <span className="step-meta">
                 <strong>Practical with Agent</strong>
-                <small>Run Real Python</small>
+                <small>{step2Unlocked ? 'Run Real Python' : 'Finish Step 1 First'}</small>
               </span>
             </button>
 
@@ -191,19 +205,25 @@ export const EpisodeModal: React.FC<Props> = ({
               type="button"
               role="tab"
               aria-selected={tab === 3}
-              className={`step-tab ${tab === 3 ? 'active' : ''} ${progress.testDone ? 'done' : ''}`}
-              onClick={() => {
-                sfx.click();
-                setTab(3);
-              }}
+              className={`step-tab ${tab === 3 ? 'active' : ''} ${progress.testDone ? 'done' : ''} ${!step3Unlocked ? 'locked-step' : ''}`}
+              onClick={() => handleSelectTab(3)}
             >
-              <span className="step-num mono-num">{progress.testDone ? '★' : '3'}</span>
+              <span className="step-num mono-num">
+                {progress.testDone ? '★' : !step3Unlocked ? <Lock size={13} /> : '3'}
+              </span>
               <span className="step-meta">
                 <strong>3D Game Test</strong>
-                <small>Win {episode.badgeName}</small>
+                <small>{step3Unlocked ? `Win ${episode.badgeName}` : 'Verify Step 2 First'}</small>
               </span>
             </button>
           </div>
+
+          {stepHint && (
+            <div className="step-lock-banner" role="alert">
+              <Lock size={15} />
+              <span>{stepHint}</span>
+            </div>
+          )}
 
           {/* Body Content */}
           <div className="episode-body">
@@ -223,10 +243,8 @@ export const EpisodeModal: React.FC<Props> = ({
                   <p>{lesson.one_line}</p>
                 </div>
 
-                {/* Live Interactive Visual Toy */}
                 <InteractiveToy episodeId={episode.id} />
 
-                {/* Deep Field Guide Accordions (Real Zero-to-Hero Depth) */}
                 <div className="depth-stack">
                   <div className="depth-card">
                     <button
@@ -235,7 +253,7 @@ export const EpisodeModal: React.FC<Props> = ({
                       onClick={() => setDeepOpen((v) => !v)}
                     >
                       <span>
-                        <strong>Deep Field Guide ({lesson.sections.length} chapters)</strong> — Under the Hood &amp; Production Traps
+                        <strong>Deep Field Guide ({lesson.sections.length} chapters)</strong> — Under the Hood &amp; Real Traps
                       </span>
                       {deepOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                     </button>
@@ -254,12 +272,12 @@ export const EpisodeModal: React.FC<Props> = ({
                             <div className="guide-prose">{renderSimpleMarkdown(sec.body_md)}</div>
                             {sec.expert_note && (
                               <div className="note-box expert">
-                                <strong>Under the Hood (Production Reality):</strong> {sec.expert_note}
+                                <strong>Under the Hood:</strong> {sec.expert_note}
                               </div>
                             )}
                             {sec.trap_note && (
                               <div className="note-box trap">
-                                <strong>Production Trap:</strong> {sec.trap_note}
+                                <strong>Real-World Trap:</strong> {sec.trap_note}
                               </div>
                             )}
                           </article>
@@ -275,7 +293,7 @@ export const EpisodeModal: React.FC<Props> = ({
                       onClick={() => setCodeWalkOpen((v) => !v)}
                     >
                       <span>
-                        <strong>Line-by-Line Code Walkthrough</strong> — Why each line exists &amp; what breaks if removed
+                        <strong>Line-by-Line Code Walkthrough</strong> — Why each line exists
                       </span>
                       {codeWalkOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                     </button>
@@ -309,7 +327,7 @@ export const EpisodeModal: React.FC<Props> = ({
                       onClick={() => setJargonOpen((v) => !v)}
                     >
                       <span>
-                        <strong>Plain-English Jargon Decoder</strong> ({lesson.jargon_decoder?.length || 0} terms)
+                        <strong>Simple English Word Guide</strong> ({lesson.jargon_decoder?.length || 0} terms)
                       </span>
                       {jargonOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                     </button>
@@ -335,11 +353,16 @@ export const EpisodeModal: React.FC<Props> = ({
                     className="btn-primary btn-lg"
                     onClick={() => {
                       sfx.good();
+                      setStepHint(null);
                       onCompleteLesson();
                       setTab(2);
                     }}
                   >
-                    <span>{progress.lessonDone ? 'Continue to Mission 2: Agent Practical' : 'Got the Trick — Unlock Mission 2'}</span>
+                    <span>
+                      {progress.lessonDone
+                        ? 'Continue to Mission 2: Agent Practical'
+                        : 'Got the Trick — Unlock Mission 2'}
+                    </span>
                     <Sparkles size={16} />
                   </button>
                 </div>
@@ -357,7 +380,6 @@ export const EpisodeModal: React.FC<Props> = ({
                   <p>{episode.practicalStory}</p>
                 </div>
 
-                {/* Step A: Copy Agent Mission Prompt */}
                 <div className="practical-block">
                   <div className="block-head">
                     <div>
@@ -376,7 +398,6 @@ export const EpisodeModal: React.FC<Props> = ({
                   <pre className="prompt-pre">{episode.agentPrompt}</pre>
                 </div>
 
-                {/* Step B: Real Runnable Python Lab */}
                 <div className="practical-block">
                   <div className="block-head">
                     <div>
@@ -418,7 +439,11 @@ export const EpisodeModal: React.FC<Props> = ({
                       onClick={() => setShowRefOutput((v) => !v)}
                     >
                       <Terminal size={13} />
-                      <span>{showRefOutput ? 'Hide Verified Output' : 'View Verified Reference Output (Mobile / Quick Check)'}</span>
+                      <span>
+                        {showRefOutput
+                          ? 'Hide Verified Output'
+                          : 'View Verified Reference Output (Mobile / Quick Check)'}
+                      </span>
                     </button>
                   </div>
 
@@ -426,9 +451,8 @@ export const EpisodeModal: React.FC<Props> = ({
                   {showRefOutput && <pre className="code-pre output-pre">{lesson.lab.real_output}</pre>}
                 </div>
 
-                {/* Step C: Real Output Verification Gate */}
                 <form className="verify-box" onSubmit={handleVerifySubmit}>
-                  <span className="eyebrow">STEP C · VERIFY YOUR PYTHON RESULT TO FORGE YOUR TOOL</span>
+                  <span className="eyebrow">STEP C · VERIFY YOUR PYTHON RESULT TO UNLOCK THE 3D TEST</span>
                   <h4>{episode.verifyQuestion}</h4>
                   <div className="verify-input-row">
                     <input
@@ -450,7 +474,6 @@ export const EpisodeModal: React.FC<Props> = ({
                   )}
                 </form>
 
-                {/* Bonus Frontier Assignments with Agent Prompts */}
                 {Array.isArray(lesson.deep_assignments) && lesson.deep_assignments.length > 0 && (
                   <div className="practical-block">
                     <span className="eyebrow">OPTIONAL HARD MODE · LEVEL UP WITH YOUR AGENT</span>
@@ -487,7 +510,9 @@ export const EpisodeModal: React.FC<Props> = ({
                     <div>
                       <span className="eyebrow">MISSION 3 · PLAYABLE 3D SKILL TEST</span>
                       <h3>{episode.testTitle}</h3>
-                      <p className="muted-line">Boss: {episode.bossName} · Reward: {episode.badgeName} + Living City Upgrade</p>
+                      <p className="muted-line">
+                        Boss: {episode.bossName} · Reward: {episode.badgeName} + Living Island Upgrade
+                      </p>
                     </div>
                   </div>
 
@@ -495,7 +520,7 @@ export const EpisodeModal: React.FC<Props> = ({
 
                   <div className="tool-equip-bar">
                     <div className="tool-equip-item">
-                      <span>Equipped Tool</span>
+                      <span>Equipped Tool (Forged ✓)</span>
                       <strong>{episode.toolName}</strong>
                       <small>{episode.toolDesc}</small>
                     </div>
@@ -506,19 +531,12 @@ export const EpisodeModal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {!progress.practicalDone && (
-                    <div className="soft-warning-note">
-                      <Lock size={15} />
-                      <span>
-                        Tip: Verify Mission 2 first so your Badge stamps <strong>PYTHON VERIFIED ✓</strong> — or jump straight into the 3D test now if you want to playtest!
-                      </span>
-                    </div>
-                  )}
-
                   {badge && (
                     <div className="cleared-banner">
                       <div>
-                        <strong>Cleared · {badge.rarity} Tier ({badge.streetTitle})</strong>
+                        <strong>
+                          Cleared · {badge.rarity} Tier ({badge.streetTitle})
+                        </strong>
                         <span className="mono-num">
                           Best Time: {badge.bestTimeSec.toFixed(1)}s · Mistakes: {badge.mistakes}
                         </span>
@@ -540,7 +558,11 @@ export const EpisodeModal: React.FC<Props> = ({
                       }}
                     >
                       <Gamepad2 size={18} />
-                      <span>{badge ? `Replay 3D Test: ${episode.testTitle}` : `Launch 3D Test: ${episode.testTitle}`}</span>
+                      <span>
+                        {badge
+                          ? `Replay 3D Test: ${episode.testTitle}`
+                          : `Launch 3D Test: ${episode.testTitle}`}
+                      </span>
                       <Play size={15} className="play-tri" />
                     </button>
                   </div>

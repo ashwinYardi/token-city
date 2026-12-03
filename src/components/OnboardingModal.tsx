@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Compass, Sparkles } from 'lucide-react';
 import { AVATAR_ACCENTS } from '../data/episodes';
+import { sfx } from '../utils/sound';
 
 interface Props {
   onComplete: (callsign: string, handle: string, accent: string) => void;
@@ -13,7 +14,8 @@ export const OnboardingModal: React.FC<Props> = ({ onComplete }) => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = callsign.trim() || 'City Rider';
+    sfx.unlock();
+    const cleanName = callsign.trim() || 'Island Captain';
     const cleanHandle = handle.trim().replace(/^@/, '');
     onComplete(cleanName, cleanHandle, accent);
   };
@@ -27,14 +29,14 @@ export const OnboardingModal: React.FC<Props> = ({ onComplete }) => {
             <span>WELCOME TO TOKEN CITY 3D</span>
           </div>
 
-          <h1 className="onboarding-title">Your endless AI Passport starts here.</h1>
+          <h1 className="onboarding-title">Set sail on your endless AI adventure.</h1>
           <p className="onboarding-copy">
-            Drive around a living 3D city, beat real AI bosses in 3 steps (<strong>Lesson → Agent Practical → 3D Game Test</strong>), unlock new city buildings, and collect shareable Badges as AI grows forever.
+            Ride across a sunlit 3D island, beat AI bosses in order (<strong>Lesson → Real Python Lab → 3D Game Test</strong>), unlock new island landmarks, and collect shareable Badges as AI grows forever.
           </p>
 
           <form onSubmit={handleSubmit} className="onboarding-form">
             <div className="field-group">
-              <label htmlFor="tc-callsign">Your name or callsign</label>
+              <label htmlFor="tc-callsign">Your captain name</label>
               <input
                 id="tc-callsign"
                 type="text"
@@ -47,7 +49,7 @@ export const OnboardingModal: React.FC<Props> = ({ onComplete }) => {
             </div>
 
             <div className="field-group">
-              <label htmlFor="tc-handle">X / Instagram handle (optional — stamped on your Share Cards)</label>
+              <label htmlFor="tc-handle">X / Instagram handle (optional — stamped on Share Cards)</label>
               <input
                 id="tc-handle"
                 type="text"
@@ -59,7 +61,7 @@ export const OnboardingModal: React.FC<Props> = ({ onComplete }) => {
             </div>
 
             <div className="field-group">
-              <label>Pick your scooter jacket color</label>
+              <label>Pick your adventure tunic color</label>
               <div className="accent-swatches">
                 {AVATAR_ACCENTS.map((sw) => (
                   <button
@@ -67,7 +69,11 @@ export const OnboardingModal: React.FC<Props> = ({ onComplete }) => {
                     type="button"
                     className={`swatch-btn ${accent === sw.hex ? 'selected' : ''}`}
                     style={{ '--swatch': sw.hex } as React.CSSProperties}
-                    onClick={() => setAccent(sw.hex)}
+                    onClick={() => {
+                      sfx.unlock();
+                      sfx.click();
+                      setAccent(sw.hex);
+                    }}
                     title={sw.label}
                   >
                     <span className="swatch-dot" />
@@ -78,7 +84,7 @@ export const OnboardingModal: React.FC<Props> = ({ onComplete }) => {
             </div>
 
             <button type="submit" className="btn-primary btn-lg full-width">
-              <span>Enter Token City</span>
+              <span>Set Sail for Token City</span>
               <Sparkles size={18} />
             </button>
           </form>

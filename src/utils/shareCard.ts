@@ -48,11 +48,38 @@ function wrapText(
 }
 
 const RARITY_STYLES: Record<string, { bg: string; fg: string; ring: string }> = {
-  Bronze: { bg: '#f4e8dc', fg: '#7c4514', ring: '#c07a3e' },
-  Silver: { bg: '#e8eff2', fg: '#2b4754', ring: '#7b99a8' },
-  Gold: { bg: '#fbf1d7', fg: '#855000', ring: '#d3951b' },
-  Prismatic: { bg: '#eae6f9', fg: '#4c2685', ring: '#7c4dff' },
+  Bronze: { bg: '#fae5ce', fg: '#783c0c', ring: '#cc7a2b' },
+  Silver: { bg: '#dff2fb', fg: '#144c6e', ring: '#2b88bd' },
+  Gold: { bg: '#fff0b8', fg: '#784800', ring: '#e8a20c' },
+  Prismatic: { bg: '#eee3ff', fg: '#4b1f8c', ring: '#7b47c7' },
 };
+
+function drawSeaBackground(ctx: CanvasRenderingContext2D, W: number, H: number) {
+  // Vibrant Wind Waker Great Sea gradient
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, '#1274b8');
+  grad.addColorStop(0.55, '#1ca0db');
+  grad.addColorStop(1, '#105c96');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle nautical sea-chart grid & compass arcs
+  ctx.strokeStyle = 'rgba(255, 252, 236, 0.14)';
+  ctx.lineWidth = 2;
+  const step = 64;
+  for (let x = 0; x < W; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 0; y < H; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+}
 
 export function renderBadgeSharePng(
   episode: EpisodeConfig,
@@ -67,114 +94,94 @@ export function renderBadgeSharePng(
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
-  // Sunlit architectural background
-  const grad = ctx.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, '#eef4f0');
-  grad.addColorStop(0.55, '#e2ece6');
-  grad.addColorStop(1, '#d3e3dc');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
+  drawSeaBackground(ctx, W, H);
 
-  // Subtle architectural grid lines
-  ctx.strokeStyle = 'rgba(17, 28, 22, 0.045)';
-  ctx.lineWidth = 1;
-  const step = 48;
-  for (let x = 0; x < W; x += step) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, H);
-    ctx.stroke();
-  }
-  for (let y = 0; y < H; y += step) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
-  }
-
-  // Main concentric card
-  const pad = format === 'x' ? 42 : 56;
+  // Main Sunlit Parchment Sea-Chart Card with bold comic ink border & offset drop shadow
+  const pad = format === 'x' ? 40 : 54;
   const cardX = pad;
   const cardY = pad;
   const cardW = W - pad * 2;
   const cardH = H - pad * 2;
 
-  ctx.save();
-  ctx.shadowColor = 'rgba(17, 28, 22, 0.12)';
-  ctx.shadowBlur = 38;
-  ctx.shadowOffsetY = 16;
-  roundRect(ctx, cardX, cardY, cardW, cardH, 32);
-  ctx.fillStyle = '#f8fbf9';
+  // Hard comic ink shadow
+  roundRect(ctx, cardX + 10, cardY + 10, cardW, cardH, 28);
+  ctx.fillStyle = '#0d1e33';
   ctx.fill();
-  ctx.restore();
 
-  roundRect(ctx, cardX, cardY, cardW, cardH, 32);
-  ctx.strokeStyle = 'rgba(17, 28, 22, 0.12)';
-  ctx.lineWidth = 2;
+  roundRect(ctx, cardX, cardY, cardW, cardH, 28);
+  ctx.fillStyle = '#fbf3dc';
+  ctx.fill();
+  ctx.strokeStyle = '#152538';
+  ctx.lineWidth = 5;
   ctx.stroke();
 
-  // Accent bar at top of card
-  ctx.save();
-  roundRect(ctx, cardX + 20, cardY + 20, cardW - 40, 10, 5);
+  // Top vibrant sail stripe
+  roundRect(ctx, cardX + 20, cardY + 20, cardW - 40, 14, 7);
   ctx.fillStyle = episode.accentHex;
   ctx.fill();
-  ctx.restore();
 
   const rStyle = RARITY_STYLES[badge.rarity] || RARITY_STYLES.Gold;
   const unlockedCount = Object.keys(state.badges).length;
-  const playerLabel = state.profile.callsign || 'City Builder';
-  const handleText = state.profile.handle ? `@${state.profile.handle.replace(/^@/, '')}` : 'Token City Passport';
+  const playerLabel = state.profile.callsign || 'Island Captain';
+  const handleText = state.profile.handle
+    ? `@${state.profile.handle.replace(/^@/, '')}`
+    : 'Token City Sea Chart';
 
   if (format === 'x') {
-    // Top eyebrow
-    ctx.fillStyle = '#475c50';
-    ctx.font = '600 18px "IBM Plex Mono", monospace';
-    ctx.fillText(`TOKEN CITY 3D · EPISODE 0${episode.number} CLEARED`, cardX + 48, cardY + 78);
+    ctx.fillStyle = '#2d4760';
+    ctx.font = '700 18px "IBM Plex Mono", monospace';
+    ctx.fillText(`TOKEN CITY 3D · EPISODE 0${episode.number} CLEARED`, cardX + 46, cardY + 78);
 
-    // Rarity pill on top right
-    roundRect(ctx, cardX + cardW - 246, cardY + 50, 198, 42, 21);
+    // Rarity ribbon pill on top right
+    roundRect(ctx, cardX + cardW - 252, cardY + 48, 206, 44, 22);
     ctx.fillStyle = rStyle.bg;
     ctx.fill();
-    ctx.strokeStyle = rStyle.ring;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#152538';
+    ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = rStyle.fg;
     ctx.font = '700 17px "IBM Plex Mono", monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`${badge.rarity.toUpperCase()} TIER`, cardX + cardW - 147, cardY + 77);
+    ctx.fillText(`${badge.rarity.toUpperCase()} TIER`, cardX + cardW - 149, cardY + 76);
     ctx.textAlign = 'left';
 
-    // Left metallic badge medallion
-    const cx = cardX + 185;
+    // Left sunlit medallion
+    const cx = cardX + 186;
     const cy = cardY + 286;
-    const rad = 118;
+    const rad = 116;
+
+    ctx.beginPath();
+    ctx.arc(cx + 6, cy + 6, rad + 12, 0, Math.PI * 2);
+    ctx.fillStyle = '#152538';
+    ctx.fill();
 
     const ringGrad = ctx.createLinearGradient(cx - rad, cy - rad, cx + rad, cy + rad);
-    ringGrad.addColorStop(0, episode.accentHex);
-    ringGrad.addColorStop(0.5, rStyle.ring);
-    ringGrad.addColorStop(1, '#111c16');
+    ringGrad.addColorStop(0, '#ffd24c');
+    ringGrad.addColorStop(0.5, episode.accentHex);
+    ringGrad.addColorStop(1, rStyle.ring);
     ctx.beginPath();
-    ctx.arc(cx, cy, rad + 10, 0, Math.PI * 2);
+    ctx.arc(cx, cy, rad + 12, 0, Math.PI * 2);
     ctx.fillStyle = ringGrad;
     ctx.fill();
+    ctx.strokeStyle = '#152538';
+    ctx.lineWidth = 4;
+    ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-    ctx.fillStyle = '#f8fbf9';
+    ctx.arc(cx, cy, rad - 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff9eb';
     ctx.fill();
+    ctx.strokeStyle = '#152538';
+    ctx.lineWidth = 3;
+    ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(cx, cy, rad - 14, 0, Math.PI * 2);
-    ctx.fillStyle = episode.accentSoft;
-    ctx.fill();
-
-    ctx.font = '74px sans-serif';
+    ctx.font = '78px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(episode.badgeGlyph, cx, cy + 25);
+    ctx.fillText(episode.badgeGlyph, cx, cy + 28);
 
-    ctx.fillStyle = '#111c16';
-    ctx.font = '700 18px "Bricolage Grotesque", sans-serif';
-    ctx.fillText(episode.badgeName.toUpperCase(), cx, cy + 166);
+    ctx.fillStyle = '#152538';
+    ctx.font = '400 24px "Lilita One", sans-serif';
+    ctx.fillText(episode.badgeName.toUpperCase(), cx, cy + 168);
     ctx.textAlign = 'left';
 
     // Right column content
@@ -185,145 +192,153 @@ export function renderBadgeSharePng(
     ctx.font = '700 20px "IBM Plex Mono", monospace';
     ctx.fillText(`STREET TITLE · ${badge.streetTitle.toUpperCase()}`, rx, cardY + 148);
 
-    ctx.fillStyle = '#111c16';
-    ctx.font = '800 44px "Bricolage Grotesque", sans-serif';
+    ctx.fillStyle = '#152538';
+    ctx.font = '400 48px "Lilita One", sans-serif';
     ctx.fillText(episode.districtName, rx, cardY + 206);
 
-    ctx.fillStyle = '#2d3f35';
-    ctx.font = '400 22px "Atkinson Hyperlegible", sans-serif';
-    wrapText(ctx, `“${episode.shareInsight}”`, rx, cardY + 254, rw, 32);
+    ctx.fillStyle = '#25394f';
+    ctx.font = '700 22px "Nunito", sans-serif';
+    wrapText(ctx, `“${episode.shareInsight}”`, rx, cardY + 252, rw, 31);
 
-    // 3 stat pills
     const stats = [
-      { k: '3D TEST TIME', v: `${badge.bestTimeSec.toFixed(1)}s` },
-      { k: 'PYTHON PROOF', v: badge.labVerified ? 'VERIFIED' : 'SIMULATED' },
-      { k: 'BADGE CASE', v: `${unlockedCount} / 53+` },
+      { k: '3D TRIAL TIME', v: `${badge.bestTimeSec.toFixed(1)}s` },
+      { k: 'PYTHON PROOF', v: badge.labVerified ? 'VERIFIED ✓' : 'CLEARED' },
+      { k: 'SEA CHART', v: `${unlockedCount} / 53+` },
     ];
     stats.forEach((st, idx) => {
       const sx = rx + idx * 238;
       const sy = cardY + 372;
-      roundRect(ctx, sx, sy, 222, 82, 16);
-      ctx.fillStyle = '#edf3ef';
+      roundRect(ctx, sx, sy, 222, 82, 14);
+      ctx.fillStyle = '#fff9eb';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(17, 28, 22, 0.08)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#152538';
+      ctx.lineWidth = 3;
       ctx.stroke();
 
-      ctx.fillStyle = '#4c6155';
-      ctx.font = '600 13px "IBM Plex Mono", monospace';
+      ctx.fillStyle = '#3c5670';
+      ctx.font = '700 13px "IBM Plex Mono", monospace';
       ctx.fillText(st.k, sx + 16, sy + 28);
 
-      ctx.fillStyle = '#111c16';
-      ctx.font = '700 24px "Bricolage Grotesque", sans-serif';
-      ctx.fillText(st.v, sx + 16, sy + 62);
+      ctx.fillStyle = '#152538';
+      ctx.font = '400 26px "Lilita One", sans-serif';
+      ctx.fillText(st.v, sx + 16, sy + 64);
     });
 
-    // Footer bar
-    ctx.fillStyle = '#475c50';
-    ctx.font = '600 18px "Atkinson Hyperlegible", sans-serif';
-    ctx.fillText(`${playerLabel}  ·  ${handleText}  ·  ${episode.verifyProofLabel}`, cardX + 48, cardY + cardH - 34);
+    ctx.fillStyle = '#2d4760';
+    ctx.font = '700 18px "Nunito", sans-serif';
+    ctx.fillText(
+      `${playerLabel}  ·  ${handleText}  ·  ${episode.verifyProofLabel}`,
+      cardX + 46,
+      cardY + cardH - 32
+    );
   } else {
     // 9:16 Instagram Story Layout
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#475c50';
-    ctx.font = '600 24px "IBM Plex Mono", monospace';
-    ctx.fillText(`TOKEN CITY 3D · EPISODE 0${episode.number} UNLOCKED`, W / 2, cardY + 110);
+    ctx.fillStyle = '#2d4760';
+    ctx.font = '700 24px "IBM Plex Mono", monospace';
+    ctx.fillText(`TOKEN CITY 3D · EPISODE 0${episode.number} UNLOCKED`, W / 2, cardY + 108);
 
-    roundRect(ctx, W / 2 - 150, cardY + 146, 300, 56, 28);
+    roundRect(ctx, W / 2 - 160, cardY + 144, 320, 58, 29);
     ctx.fillStyle = rStyle.bg;
     ctx.fill();
-    ctx.strokeStyle = rStyle.ring;
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#152538';
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.fillStyle = rStyle.fg;
     ctx.font = '700 24px "IBM Plex Mono", monospace';
-    ctx.fillText(`${badge.rarity.toUpperCase()} BADGE`, W / 2, cardY + 183);
+    ctx.fillText(`${badge.rarity.toUpperCase()} BADGE`, W / 2, cardY + 182);
 
-    // Big medallion
     const cx = W / 2;
-    const cy = cardY + 470;
-    const rad = 190;
-    const ringGrad = ctx.createLinearGradient(cx - rad, cy - rad, cx + rad, cy + rad);
-    ringGrad.addColorStop(0, episode.accentHex);
-    ringGrad.addColorStop(0.5, rStyle.ring);
-    ringGrad.addColorStop(1, '#111c16');
+    const cy = cardY + 468;
+    const rad = 186;
+
     ctx.beginPath();
-    ctx.arc(cx, cy, rad + 16, 0, Math.PI * 2);
+    ctx.arc(cx + 8, cy + 8, rad + 18, 0, Math.PI * 2);
+    ctx.fillStyle = '#152538';
+    ctx.fill();
+
+    const ringGrad = ctx.createLinearGradient(cx - rad, cy - rad, cx + rad, cy + rad);
+    ringGrad.addColorStop(0, '#ffd24c');
+    ringGrad.addColorStop(0.5, episode.accentHex);
+    ringGrad.addColorStop(1, rStyle.ring);
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad + 18, 0, Math.PI * 2);
     ctx.fillStyle = ringGrad;
     ctx.fill();
+    ctx.strokeStyle = '#152538';
+    ctx.lineWidth = 5;
+    ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-    ctx.fillStyle = '#f8fbf9';
+    ctx.arc(cx, cy, rad - 12, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff9eb';
     ctx.fill();
+    ctx.strokeStyle = '#152538';
+    ctx.lineWidth = 4;
+    ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(cx, cy, rad - 22, 0, Math.PI * 2);
-    ctx.fillStyle = episode.accentSoft;
-    ctx.fill();
-
-    ctx.font = '126px sans-serif';
+    ctx.font = '128px sans-serif';
     ctx.fillText(episode.badgeGlyph, cx, cy + 44);
 
     ctx.fillStyle = episode.accentHex;
     ctx.font = '700 28px "IBM Plex Mono", monospace';
     ctx.fillText(badge.streetTitle.toUpperCase(), W / 2, cy + 266);
 
-    ctx.fillStyle = '#111c16';
-    ctx.font = '800 62px "Bricolage Grotesque", sans-serif';
-    ctx.fillText(episode.badgeName, W / 2, cy + 340);
+    ctx.fillStyle = '#152538';
+    ctx.font = '400 68px "Lilita One", sans-serif';
+    ctx.fillText(episode.badgeName, W / 2, cy + 344);
 
-    ctx.fillStyle = '#3d5146';
-    ctx.font = '600 28px "Atkinson Hyperlegible", sans-serif';
-    ctx.fillText(`${episode.districtName} · Beat ${episode.bossName}`, W / 2, cy + 392);
+    ctx.fillStyle = '#2d4760';
+    ctx.font = '800 28px "Nunito", sans-serif';
+    ctx.fillText(`${episode.districtName} · Beat ${episode.bossName}`, W / 2, cy + 396);
 
-    // Insight box
-    roundRect(ctx, cardX + 56, cy + 448, cardW - 112, 310, 26);
-    ctx.fillStyle = '#edf3ef';
+    roundRect(ctx, cardX + 54, cy + 450, cardW - 108, 310, 24);
+    ctx.fillStyle = '#fff9eb';
     ctx.fill();
+    ctx.strokeStyle = '#152538';
+    ctx.lineWidth = 4;
+    ctx.stroke();
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#475c50';
+    ctx.fillStyle = '#2d4760';
     ctx.font = '700 20px "IBM Plex Mono", monospace';
-    ctx.fillText('WHAT I JUST MASTERED', cardX + 94, cy + 502);
-    ctx.fillStyle = '#111c16';
-    ctx.font = '400 32px "Atkinson Hyperlegible", sans-serif';
-    wrapText(ctx, `“${episode.shareInsight}”`, cardX + 94, cy + 558, cardW - 188, 46);
+    ctx.fillText('WHAT I JUST MASTERED', cardX + 92, cy + 504);
+    ctx.fillStyle = '#152538';
+    ctx.font = '700 32px "Nunito", sans-serif';
+    wrapText(ctx, `“${episode.shareInsight}”`, cardX + 92, cy + 560, cardW - 184, 46);
 
-    // Stats row
     const stats = [
-      { k: '3D ARENA TIME', v: `${badge.bestTimeSec.toFixed(1)}s` },
-      { k: 'LAB PROOF', v: badge.labVerified ? 'PYTHON ✓' : 'VERIFIED' },
-      { k: 'PASSPORT', v: `${unlockedCount} / 53+` },
+      { k: '3D TRIAL TIME', v: `${badge.bestTimeSec.toFixed(1)}s` },
+      { k: 'LAB PROOF', v: badge.labVerified ? 'PYTHON ✓' : 'CLEARED' },
+      { k: 'SEA CHART', v: `${unlockedCount} / 53+` },
     ];
     stats.forEach((st, idx) => {
-      const sw = (cardW - 112 - 36) / 3;
-      const sx = cardX + 56 + idx * (sw + 18);
+      const sw = (cardW - 108 - 36) / 3;
+      const sx = cardX + 54 + idx * (sw + 18);
       const sy = cy + 796;
-      roundRect(ctx, sx, sy, sw, 148, 22);
-      ctx.fillStyle = '#f2f7f4';
+      roundRect(ctx, sx, sy, sw, 148, 20);
+      ctx.fillStyle = '#fff9eb';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(17, 28, 22, 0.1)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#152538';
+      ctx.lineWidth = 4;
       ctx.stroke();
 
-      ctx.fillStyle = '#475c50';
-      ctx.font = '600 18px "IBM Plex Mono", monospace';
+      ctx.fillStyle = '#2d4760';
+      ctx.font = '700 18px "IBM Plex Mono", monospace';
       ctx.fillText(st.k, sx + 22, sy + 48);
 
-      ctx.fillStyle = '#111c16';
-      ctx.font = '800 38px "Bricolage Grotesque", sans-serif';
-      ctx.fillText(st.v, sx + 22, sy + 110);
+      ctx.fillStyle = '#152538';
+      ctx.font = '400 40px "Lilita One", sans-serif';
+      ctx.fillText(st.v, sx + 22, sy + 112);
     });
 
-    // Footer
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#111c16';
-    ctx.font = '700 28px "Bricolage Grotesque", sans-serif';
-    ctx.fillText(`${playerLabel}  ·  ${handleText}`, W / 2, cardY + cardH - 112);
+    ctx.fillStyle = '#152538';
+    ctx.font = '400 32px "Lilita One", sans-serif';
+    ctx.fillText(`${playerLabel}  ·  ${handleText}`, W / 2, cardY + cardH - 110);
 
-    ctx.fillStyle = '#475c50';
-    ctx.font = '500 22px "IBM Plex Mono", monospace';
-    ctx.fillText('ashwinyardi.github.io/token-city', W / 2, cardY + cardH - 64);
+    ctx.fillStyle = '#1274b8';
+    ctx.font = '700 22px "IBM Plex Mono", monospace';
+    ctx.fillText('ashwinyardi.github.io/token-city', W / 2, cardY + cardH - 62);
     ctx.textAlign = 'left';
   }
 
@@ -338,56 +353,54 @@ export function renderPassportPng(state: GameSaveState): string {
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, '#eef4f0');
-  grad.addColorStop(1, '#d4e4dc');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
+  drawSeaBackground(ctx, W, H);
 
   const pad = 38;
-  ctx.save();
-  ctx.shadowColor = 'rgba(17, 28, 22, 0.12)';
-  ctx.shadowBlur = 32;
-  ctx.shadowOffsetY = 12;
-  roundRect(ctx, pad, pad, W - pad * 2, H - pad * 2, 30);
-  ctx.fillStyle = '#f8fbf9';
+  roundRect(ctx, pad + 10, pad + 10, W - pad * 2, H - pad * 2, 26);
+  ctx.fillStyle = '#0d1e33';
   ctx.fill();
-  ctx.restore();
 
-  roundRect(ctx, pad, pad, W - pad * 2, H - pad * 2, 30);
-  ctx.strokeStyle = 'rgba(17, 28, 22, 0.12)';
-  ctx.lineWidth = 2;
+  roundRect(ctx, pad, pad, W - pad * 2, H - pad * 2, 26);
+  ctx.fillStyle = '#fbf3dc';
+  ctx.fill();
+  ctx.strokeStyle = '#152538';
+  ctx.lineWidth = 5;
   ctx.stroke();
 
   const unlockedCount = Object.keys(state.badges).length;
   const rank = getPlayerRank(unlockedCount);
-  const name = state.profile.callsign || 'City Builder';
-  const handle = state.profile.handle ? `@${state.profile.handle.replace(/^@/, '')}` : 'Endless AI Journey';
+  const name = state.profile.callsign || 'Island Captain';
+  const handle = state.profile.handle
+    ? `@${state.profile.handle.replace(/^@/, '')}`
+    : 'Endless AI Journey';
 
-  ctx.fillStyle = '#4c6155';
-  ctx.font = '600 17px "IBM Plex Mono", monospace';
-  ctx.fillText('TOKEN CITY 3D · OFFICIAL AI PASSPORT & BADGE CASE', pad + 44, pad + 62);
+  ctx.fillStyle = '#2d4760';
+  ctx.font = '700 17px "IBM Plex Mono", monospace';
+  ctx.fillText('TOKEN CITY 3D · CAPTAIN SEA CHART & BADGE CASE', pad + 44, pad + 62);
 
-  ctx.fillStyle = '#111c16';
-  ctx.font = '800 44px "Bricolage Grotesque", sans-serif';
+  ctx.fillStyle = '#152538';
+  ctx.font = '400 48px "Lilita One", sans-serif';
   ctx.fillText(name, pad + 44, pad + 118);
 
-  ctx.fillStyle = '#b33d1e';
+  ctx.fillStyle = '#e2542b';
   ctx.font = '700 20px "IBM Plex Mono", monospace';
-  ctx.fillText(`${rank.title.toUpperCase()}  ·  ${handle}  ·  ${state.profile.streakDays}D STREAK`, pad + 44, pad + 154);
+  ctx.fillText(
+    `${rank.title.toUpperCase()}  ·  ${handle}  ·  ${state.profile.streakDays}D STREAK`,
+    pad + 44,
+    pad + 154
+  );
 
-  // Badge count pill top right
-  roundRect(ctx, W - pad - 240, pad + 56, 196, 86, 20);
-  ctx.fillStyle = '#111c16';
+  // Badge count box top right
+  roundRect(ctx, W - pad - 244, pad + 52, 200, 88, 18);
+  ctx.fillStyle = '#152538';
   ctx.fill();
-  ctx.fillStyle = '#d3e3dc';
-  ctx.font = '600 13px "IBM Plex Mono", monospace';
-  ctx.fillText('BADGES EARNED', W - pad - 216, pad + 88);
-  ctx.fillStyle = '#f8fbf9';
-  ctx.font = '800 34px "Bricolage Grotesque", sans-serif';
-  ctx.fillText(`${unlockedCount} / 53+`, W - pad - 216, pad + 126);
+  ctx.fillStyle = '#ffd24c';
+  ctx.font = '700 13px "IBM Plex Mono", monospace';
+  ctx.fillText('BADGES EARNED', W - pad - 220, pad + 84);
+  ctx.fillStyle = '#fff9eb';
+  ctx.font = '400 38px "Lilita One", sans-serif';
+  ctx.fillText(`${unlockedCount} / 53+`, W - pad - 220, pad + 126);
 
-  // 4 live badge slots + 2 endless coming-soon slots
   const slots = [
     ...EPISODE_ORDER.map((id) => ({
       ep: EPISODES[id],
@@ -406,69 +419,69 @@ export function renderPassportPng(state: GameSaveState): string {
     const sx = pad + 44 + col * (sw + 18);
     const sy = pad + 190 + row * (sh + 18);
 
-    roundRect(ctx, sx, sy, sw, sh, 20);
+    roundRect(ctx, sx, sy, sw, sh, 18);
     if (slot.badge && slot.ep) {
       ctx.fillStyle = slot.ep.accentSoft;
       ctx.fill();
-      ctx.strokeStyle = slot.ep.accentHex;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#152538';
+      ctx.lineWidth = 3;
       ctx.stroke();
 
       ctx.font = '46px sans-serif';
       ctx.fillText(slot.ep.badgeGlyph, sx + 22, sy + 72);
 
-      ctx.fillStyle = '#111c16';
-      ctx.font = '800 22px "Bricolage Grotesque", sans-serif';
+      ctx.fillStyle = '#152538';
+      ctx.font = '400 24px "Lilita One", sans-serif';
       ctx.fillText(slot.ep.badgeName, sx + 88, sy + 52);
 
       ctx.fillStyle = slot.ep.accentHex;
       ctx.font = '700 14px "IBM Plex Mono", monospace';
       ctx.fillText(`${slot.badge.rarity.toUpperCase()} · ${slot.badge.streetTitle}`, sx + 88, sy + 80);
 
-      ctx.fillStyle = '#33463c';
-      ctx.font = '500 14px "Atkinson Hyperlegible", sans-serif';
+      ctx.fillStyle = '#2d4760';
+      ctx.font = '700 14px "Nunito", sans-serif';
       ctx.fillText(`${slot.ep.districtName} (${slot.badge.bestTimeSec.toFixed(1)}s)`, sx + 88, sy + 114);
     } else if (slot.ep) {
-      ctx.fillStyle = '#edf3ef';
+      ctx.fillStyle = '#f2e6c9';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(17, 28, 22, 0.12)';
+      ctx.strokeStyle = 'rgba(21, 37, 56, 0.35)';
       ctx.setLineDash([6, 6]);
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = '#5c7064';
+      ctx.fillStyle = '#4c6278';
       ctx.font = '700 14px "IBM Plex Mono", monospace';
       ctx.fillText(`EPISODE 0${slot.ep.number} · LOCKED`, sx + 22, sy + 44);
-      ctx.fillStyle = '#25362d';
-      ctx.font = '700 22px "Bricolage Grotesque", sans-serif';
+      ctx.fillStyle = '#152538';
+      ctx.font = '400 24px "Lilita One", sans-serif';
       ctx.fillText(slot.ep.badgeName, sx + 22, sy + 80);
-      ctx.fillStyle = '#5c7064';
-      ctx.font = '400 15px "Atkinson Hyperlegible", sans-serif';
+      ctx.fillStyle = '#4c6278';
+      ctx.font = '700 15px "Nunito", sans-serif';
       ctx.fillText(`Beat ${slot.ep.bossName}`, sx + 22, sy + 114);
     } else {
-      ctx.fillStyle = '#e7efea';
+      ctx.fillStyle = '#ebdec0';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(17, 28, 22, 0.1)';
+      ctx.strokeStyle = 'rgba(21, 37, 56, 0.25)';
       ctx.setLineDash([5, 5]);
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = '#5c7064';
+      ctx.fillStyle = '#4c6278';
       ctx.font = '700 13px "IBM Plex Mono", monospace';
       ctx.fillText('ENDLESS HORIZON · COMING SOON', sx + 22, sy + 46);
-      ctx.fillStyle = '#25362d';
-      ctx.font = '700 21px "Bricolage Grotesque", sans-serif';
+      ctx.fillStyle = '#152538';
+      ctx.font = '400 22px "Lilita One", sans-serif';
       ctx.fillText((slot as { label: string }).label, sx + 22, sy + 82);
-      ctx.fillStyle = '#5c7064';
-      ctx.font = '400 14px "Atkinson Hyperlegible", sans-serif';
-      ctx.fillText('New districts drop as AI evolves ∞', sx + 22, sy + 114);
+      ctx.fillStyle = '#4c6278';
+      ctx.font = '700 14px "Nunito", sans-serif';
+      ctx.fillText('New islands drop as AI evolves ∞', sx + 22, sy + 114);
     }
   });
 
-  ctx.fillStyle = '#475c50';
-  ctx.font = '600 16px "IBM Plex Mono", monospace';
+  ctx.fillStyle = '#1274b8';
+  ctx.font = '700 16px "IBM Plex Mono", monospace';
   ctx.fillText('Play & collect badges free → ashwinyardi.github.io/token-city', pad + 44, H - pad - 24);
 
   return canvas.toDataURL('image/png');

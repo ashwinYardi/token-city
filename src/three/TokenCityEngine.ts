@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EPISODES, EPISODE_ORDER, HORIZON_ISLANDS } from '../data/episodes';
 import type {
   ArenaCompletePayload,
@@ -16,6 +19,7 @@ interface Particle {
   life: number;
   maxLife: number;
   scale0: number;
+  gravity: number;
 }
 
 interface LandmarkRig {
@@ -24,7 +28,9 @@ interface LandmarkRig {
   beacon: THREE.Mesh;
   bossGroup: THREE.Group;
   conduitMesh: THREE.Mesh;
+  lockGate?: THREE.Group;
   unlocked: boolean;
+  playable: boolean;
   // District-specific animated parts
   diceTotem?: THREE.Object3D;
   tollArm?: THREE.Object3D;
@@ -44,11 +50,10 @@ export interface EngineCallbacks {
   onArenaComplete: (result: ArenaCompletePayload) => void;
 }
 
-// Arena-specific helper structs
 interface BridgeRow {
   z: number;
   index: number;
-  safeLane: number; // -1, 0, 1
+  safeLane: number;
   tiles: THREE.Mesh[];
   loopWall?: THREE.Mesh;
   coin?: THREE.Mesh;
@@ -70,7 +75,15 @@ interface SkyRow {
   prompt: string;
   radarHint: string;
   options: { label: string; score: string; correct: boolean; trap?: boolean }[];
-  platforms: { mesh: THREE.Mesh; x: number; z: number; correct: boolean; trap?: boolean; broken: boolean; fallVel: number }[];
+  platforms: {
+    mesh: THREE.Mesh;
+    x: number;
+    z: number;
+    correct: boolean;
+    trap?: boolean;
+    broken: boolean;
+    fallVel: number;
+  }[];
   cleared: boolean;
 }
 
@@ -78,11 +91,27 @@ export class TokenCityEngine {
   private container: HTMLElement;
   private callbacks: EngineCallbacks;
   private renderer: THREE.WebGLRenderer;
+  private composer!: EffectComposer;
+  private bloomPass!: UnrealBloomPass;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private clock = new THREE.Clock();
   private rafId = 0;
   private disposed = false;
+
+  // Shared Wind Waker cel assets
+  private toonGrad!: THREE.DataTexture;
+  private outlineMat!: THREE.MeshBasicMaterial;
+  private grassTex!: THREE.CanvasTexture;
+  private cobbleTex!: THREE.CanvasTexture;
+  private roofTex!: THREE.CanvasTexture;
+  private plasterTex!: THREE.CanvasTexture;
+  private oceanUniforms!: {
+    uTime: { value: number };
+    uDeepColor: { value: THREE.Color };
+    uShallowColor: { value: THREE.Color };
+    uFoamColor: { value: THREE.Color };
+  };
 
   // Scene roots
   private cityGroup = new THREE.Group();
@@ -90,32 +119,47 @@ export class TokenCityEngine {
   private particleGroup = new THREE.Group();
   private particles: Particle[] = [];
 
-  // Environment refs
-  private waterMesh!: THREE.Mesh;
-  private waterBaseY!: Float32Array;
-  private drones: { mesh: THREE.Group; radius: number; speed: number; height: number; phase: number }[] = [];
+  // Environment animated refs
+  private windmillBlades: THREE.Object3D | null = null;
+  private lighthouseBeam: THREE.Object3D | null = null;
+  private clouds: { mesh: THREE.Group; speed: number; radius: number; angle: number; y: number }[] = [];
+  private gulls: {
+    group: THREE.Group;
+    wingL: THREE.Mesh;
+    wingR: THREE.Mesh;
+    radius: number;
+    speed: number;
+    height: number;
+    phase: number;
+  }[] = [];
   private buoys: { mesh: THREE.Object3D; phase: number }[] = [];
   private trees: { mesh: THREE.Object3D; phase: number }[] = [];
   private landmarks: Record<EpisodeId, LandmarkRig> = {} as Record<EpisodeId, LandmarkRig>;
 
-  // Player scooter rig (City mode)
+  // Player Wind-Skiff Hover-Scooter (City mode)
   private playerGroup = new THREE.Group();
   private playerBody = new THREE.Group();
-  private playerJacketMat!: THREE.MeshStandardMaterial;
+  private playerJacketMat!: THREE.MeshToonMaterial;
+  private playerPennant: THREE.Mesh | null = null;
   private frontWheel!: THREE.Mesh;
   private rearWheel!: THREE.Mesh;
-  private playerPos = new THREE.Vector3(0, 0, 9.5);
+  private playerPos = new THREE.Vector3(0, 0, 9.8);
   private playerVel = new THREE.Vector3();
   private playerYaw = Math.PI;
   private playerJumpY = 0;
   private playerJumpVy = 0;
+  private playerSquashY = 1;
   private navTarget: THREE.Vector3 | null = null;
   private nearEpisode: EpisodeId | null = null;
   private dustTimer = 0;
 
+  // Game-feel (trauma screen shake & hit-stop)
+  private trauma = 0;
+  private hitStop = 0;
+
   // Camera smoothing & orbit
-  private camPos = new THREE.Vector3(0, 14, 24);
-  private camLook = new THREE.Vector3(0, 1.5, 6);
+  private camPos = new THREE.Vector3(0, 14.5, 25);
+  private camLook = new THREE.Vector3(0, 1.8, 6);
   private camYawOffset = 0;
   private camZoom = 1.0;
   private draggingOrbit = false;
@@ -124,10 +168,11 @@ export class TokenCityEngine {
   private raycaster = new THREE.Raycaster();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
-  // Input state
+  // Input & progression state
   private keys = new Set<string>();
   private inputLocked = false;
   private unlockedSet = new Set<EpisodeId>();
+  private playableSet = new Set<EpisodeId>(['l0-what-is-an-llm']);
   private progressCounts: Record<EpisodeId, number> = {
     'l0-what-is-an-llm': 0,
     'l0-tokens': 0,
@@ -152,6 +197,7 @@ export class TokenCityEngine {
   private runnerPos = new THREE.Vector3();
   private runnerVel = new THREE.Vector3();
   private runnerOnGround = true;
+  private runnerSquashY = 1;
 
   // Arena 1 (Glitch Bridge) state
   private bridgeRows: BridgeRow[] = [];
@@ -159,7 +205,6 @@ export class TokenCityEngine {
   private bridgeNextRowIdx = 0;
   private bridgeCoins = 0;
   private bridgeGoalZ = -72;
-  private bridgeCollapseTimer = 0;
 
   // Arena 2 (Box Factory) state
   private factoryCrates: FactoryCrate[] = [];
@@ -176,10 +221,18 @@ export class TokenCityEngine {
   // Arena 3 (Skyway Through the Fog) state
   private skyRows: SkyRow[] = [];
   private skyCurrentRow = 0;
-  private skySafePos = new THREE.Vector3(0, 0, 5);
+  private skySafePos = new THREE.Vector3(0, 0, 5.5);
 
   // Arena 4 (The Vanishing Floor) state
-  private vanishTiles: { mesh: THREE.Mesh; idx: number; z: number; falling: boolean; fallVel: number; isSavePad?: boolean; used?: boolean; isTrap?: boolean }[] = [];
+  private vanishTiles: {
+    mesh: THREE.Mesh;
+    idx: number;
+    z: number;
+    falling: boolean;
+    fallVel: number;
+    isSavePad?: boolean;
+    used?: boolean;
+  }[] = [];
   private vanishKeyGate: THREE.Object3D | null = null;
   private vanishHasKey = false;
   private vanishPadsHit = 0;
@@ -192,11 +245,11 @@ export class TokenCityEngine {
     this.callbacks = callbacks;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0xdce8e4, 0.0058);
+    this.scene.fog = new THREE.FogExp2(0x88d4ee, 0.0044);
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.2, 260);
+    this.camera = new THREE.PerspectiveCamera(45, w / h, 0.25, 290);
     this.camera.position.copy(this.camPos);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -207,19 +260,25 @@ export class TokenCityEngine {
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
-    // Procedural PMREM environment for crisp PBR reflections
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    // Post-processing: MSAA HalfFloat target -> RenderPass -> Selective UnrealBloomPass -> OutputPass
+    const rt = new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.42, 0.86);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
+    this.initCelAssets();
     this.buildSkyAndLighting();
+
     this.scene.add(this.cityGroup);
     this.scene.add(this.arenaGroup);
     this.scene.add(this.particleGroup);
@@ -232,6 +291,183 @@ export class TokenCityEngine {
     this.bindEvents();
     this.clock.start();
     this.animate();
+  }
+
+  // ---------- WIND WAKER CEL-SHADING & TEXTURE HELPERS ----------
+
+  private initCelAssets() {
+    // 4-band crisp cel-shading gradient map (NearestFilter for authentic Wind Waker stepping)
+    const colors = new Uint8Array([
+      88, 96, 128, 255,   // Cool shadowed indigo tint
+      152, 162, 178, 255, // Mid-shadow
+      222, 224, 226, 255, // Bright lit surface
+      255, 255, 255, 255, // Sunlit highlight band
+    ]);
+    this.toonGrad = new THREE.DataTexture(colors, 4, 1, THREE.RGBAFormat);
+    this.toonGrad.minFilter = THREE.NearestFilter;
+    this.toonGrad.magFilter = THREE.NearestFilter;
+    this.toonGrad.generateMipmaps = false;
+    this.toonGrad.needsUpdate = true;
+
+    this.outlineMat = new THREE.MeshBasicMaterial({
+      color: 0x132338,
+      side: THREE.BackSide,
+    });
+
+    this.grassTex = this.createGrassTexture();
+    this.cobbleTex = this.createCobbleTexture();
+    this.roofTex = this.createTerracottaTexture();
+    this.plasterTex = this.createPlasterTexture();
+  }
+
+  private toon(
+    color: string | number,
+    opts?: {
+      map?: THREE.Texture;
+      emissive?: string | number;
+      emissiveIntensity?: number;
+      transparent?: boolean;
+      opacity?: number;
+      depthWrite?: boolean;
+    }
+  ): THREE.MeshToonMaterial {
+    return new THREE.MeshToonMaterial({
+      color,
+      gradientMap: this.toonGrad,
+      map: opts?.map,
+      emissive: opts?.emissive !== undefined ? new THREE.Color(opts.emissive) : undefined,
+      emissiveIntensity: opts?.emissiveIntensity ?? 0,
+      transparent: opts?.transparent ?? false,
+      opacity: opts?.opacity ?? 1,
+      depthWrite: opts?.depthWrite ?? true,
+    });
+  }
+
+  private addOutline(mesh: THREE.Mesh, scale = 1.055): THREE.Mesh {
+    const out = new THREE.Mesh(mesh.geometry, this.outlineMat);
+    out.scale.setScalar(scale);
+    mesh.add(out);
+    return mesh;
+  }
+
+  private createGrassTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#5eb84d';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Painterly sunlit Wind Waker meadow strokes
+    for (let i = 0; i < 160; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
+      const len = 10 + Math.random() * 18;
+      ctx.strokeStyle = i % 3 === 0 ? '#7ad45d' : '#479c3f';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + 4, y - len * 0.6, x + 7, y - len);
+      ctx.stroke();
+    }
+    // Tiny warm white/yellow island wildflowers
+    for (let i = 0; i < 26; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#fff6c2' : '#ffd24c';
+      ctx.beginPath();
+      ctx.arc(Math.random() * 256, Math.random() * 256, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 4);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createCobbleTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#cbb389';
+    ctx.fillRect(0, 0, 256, 256);
+
+    const tones = ['#f5e7c8', '#edd9b3', '#e4cca0', '#f7ecd3'];
+    const rows = 8;
+    const rh = 256 / rows;
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 2) * 20;
+      for (let col = -1; col < 7; col++) {
+        const x = col * 42 + offset;
+        const y = r * rh;
+        ctx.fillStyle = tones[(r * 3 + col + 8) % tones.length];
+        ctx.fillRect(x + 2, y + 2, 38, rh - 4);
+        ctx.strokeStyle = 'rgba(42, 54, 68, 0.25)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 2, y + 2, 38, rh - 4);
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 6);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createTerracottaTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#d9532f';
+    ctx.fillRect(0, 0, 256, 256);
+
+    for (let y = 0; y < 256; y += 28) {
+      for (let x = 0; x < 256; x += 32) {
+        const ox = ((y / 28) % 2) * 16;
+        ctx.fillStyle = (x + y) % 64 === 0 ? '#eb6c44' : '#c94322';
+        ctx.beginPath();
+        ctx.arc(x + ox, y + 14, 15, 0, Math.PI);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(19, 35, 56, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createPlasterTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#faf0d7';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 80; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.35)' : 'rgba(216,192,148,0.22)';
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 24 + Math.random() * 34, 8 + Math.random() * 14);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private addTrauma(amount: number) {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  private triggerHitStop(sec = 0.045) {
+    this.hitStop = Math.max(this.hitStop, sec);
   }
 
   // ---------- PUBLIC API ----------
@@ -249,11 +485,14 @@ export class TokenCityEngine {
 
   public syncProgress(
     unlockedIds: EpisodeId[],
+    playableIds: EpisodeId[],
     stepCounts: Record<EpisodeId, number>,
     nextId: EpisodeId
   ) {
     const prevUnlocked = new Set(this.unlockedSet);
+    const prevPlayable = new Set(this.playableSet);
     this.unlockedSet = new Set(unlockedIds);
+    this.playableSet = new Set(playableIds);
     this.progressCounts = { ...stepCounts };
     this.nextEpisodeId = nextId;
 
@@ -261,20 +500,44 @@ export class TokenCityEngine {
       const rig = this.landmarks[id];
       if (!rig) continue;
       const isNowUnlocked = this.unlockedSet.has(id);
+      const isNowPlayable = this.playableSet.has(id);
       const justUnlocked = isNowUnlocked && !prevUnlocked.has(id);
+      const justMadePlayable = isNowPlayable && !prevPlayable.has(id);
+
       rig.unlocked = isNowUnlocked;
+      rig.playable = isNowPlayable;
 
-      // Update visual state of landmark
-      rig.accentLight.intensity = isNowUnlocked ? 5.2 : 1.4;
-      const condMat = rig.conduitMesh.material as THREE.MeshStandardMaterial;
-      condMat.color.set(isNowUnlocked ? '#15663a' : '#9fb2a8');
-      condMat.emissive.set(isNowUnlocked ? '#1f9d58' : '#000000');
-      condMat.emissiveIntensity = isNowUnlocked ? 0.55 : 0;
+      // Update visual lighting & road conduit glow
+      rig.accentLight.intensity = isNowUnlocked ? 6.0 : isNowPlayable ? 2.2 : 0.4;
+      const condMat = rig.conduitMesh.material as THREE.MeshToonMaterial;
+      if (isNowUnlocked) {
+        condMat.color.set('#f4b829');
+        condMat.emissive.set('#f4b829');
+        condMat.emissiveIntensity = 0.65;
+      } else if (isNowPlayable) {
+        condMat.color.set(EPISODES[id].accentHex);
+        condMat.emissive.set(EPISODES[id].accentHex);
+        condMat.emissiveIntensity = 0.25;
+      } else {
+        condMat.color.set('#7a8c9c');
+        condMat.emissive.set('#000000');
+        condMat.emissiveIntensity = 0;
+      }
 
-      const beaconMat = rig.beacon.material as THREE.MeshStandardMaterial;
-      beaconMat.color.set(isNowUnlocked ? '#e0a01c' : EPISODES[id].accentHex);
-      beaconMat.emissive.set(isNowUnlocked ? '#c9880c' : EPISODES[id].accentHex);
-      beaconMat.emissiveIntensity = isNowUnlocked ? 0.5 : 0.35;
+      const beaconMat = rig.beacon.material as THREE.MeshToonMaterial;
+      if (isNowUnlocked) {
+        beaconMat.color.set('#ffd24c');
+        beaconMat.emissive.set('#ffae19');
+        beaconMat.emissiveIntensity = 1.15;
+      } else if (isNowPlayable) {
+        beaconMat.color.set(EPISODES[id].accentHex);
+        beaconMat.emissive.set(EPISODES[id].accentHex);
+        beaconMat.emissiveIntensity = 0.85;
+      } else {
+        beaconMat.color.set('#64768a');
+        beaconMat.emissive.set('#000000');
+        beaconMat.emissiveIntensity = 0;
+      }
 
       if (rig.fogRing) {
         rig.fogRing.visible = !isNowUnlocked;
@@ -282,8 +545,14 @@ export class TokenCityEngine {
 
       if (justUnlocked && this.mode === 'city') {
         const [x, , z] = EPISODES[id].worldPos;
-        this.spawnBurst(new THREE.Vector3(x, 4.5, z), EPISODES[id].accentHex, 28);
-        this.spawnBurst(new THREE.Vector3(x, 5.2, z), '#e6a825', 20);
+        this.spawnBurst(new THREE.Vector3(x, 4.8, z), EPISODES[id].accentHex, 28);
+        this.spawnBurst(new THREE.Vector3(x, 5.8, z), '#ffd24c', 24);
+        this.addTrauma(0.32);
+      }
+
+      if (justMadePlayable && this.mode === 'city') {
+        const [x, , z] = EPISODES[id].worldPos;
+        this.spawnBurst(new THREE.Vector3(x * 0.65, 2.2, z * 0.65), '#ffd24c', 22);
       }
     }
   }
@@ -291,17 +560,17 @@ export class TokenCityEngine {
   public celebrateDistrict(id: EpisodeId) {
     const [x, , z] = EPISODES[id].worldPos;
     this.navTarget = null;
-    this.playerPos.set(x * 0.65, 0, z * 0.65);
-    this.spawnBurst(new THREE.Vector3(x, 4.5, z), EPISODES[id].accentHex, 34);
-    this.spawnBurst(new THREE.Vector3(x, 6, z), '#e6a825', 26);
+    this.playerPos.set(x * 0.62, 0, z * 0.62);
+    this.spawnBurst(new THREE.Vector3(x, 4.8, z), EPISODES[id].accentHex, 36);
+    this.spawnBurst(new THREE.Vector3(x, 6.2, z), '#ffd24c', 28);
+    this.addTrauma(0.36);
   }
 
   public travelToDistrict(id: EpisodeId) {
     if (this.mode !== 'city') return;
     const [x, , z] = EPISODES[id].worldPos;
-    // Stop cleanly right in front of the boss
     const dir = new THREE.Vector3(x, 0, z).normalize();
-    this.navTarget = new THREE.Vector3(x - dir.x * 3.8, 0, z - dir.z * 3.8);
+    this.navTarget = new THREE.Vector3(x - dir.x * 4.2, 0, z - dir.z * 4.2);
     sfx.click();
   }
 
@@ -334,6 +603,7 @@ export class TokenCityEngine {
     this.runnerPos.set(0, 0, 0);
     this.runnerVel.set(0, 0, 0);
     this.runnerOnGround = true;
+    this.runnerSquashY = 1;
 
     if (episodeId === 'l0-what-is-an-llm') this.setupBridgeArena();
     else if (episodeId === 'l0-tokens') this.setupFactoryArena();
@@ -341,7 +611,7 @@ export class TokenCityEngine {
     else if (episodeId === 'l0-context-window') this.setupVanishArena();
 
     this.emitArenaHud();
-    sfx.good();
+    sfx.whoosh();
   }
 
   public exitArena() {
@@ -352,8 +622,7 @@ export class TokenCityEngine {
     this.arenaGroup.visible = false;
     this.cityGroup.visible = true;
     this.callbacks.onArenaHudUpdate(null);
-    // Reset camera gently behind scooter
-    this.camPos.set(this.playerPos.x, 14, this.playerPos.z + 15);
+    this.camPos.set(this.playerPos.x, 14.5, this.playerPos.z + 15.5);
   }
 
   public dispose() {
@@ -366,25 +635,26 @@ export class TokenCityEngine {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     this.renderer.domElement.removeEventListener('wheel', this.onWheel);
+    this.composer.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }
   }
 
-  // ---------- SKY & LIGHTING ----------
+  // ---------- WIND WAKER SKY & LIGHTING ----------
 
   private buildSkyAndLighting() {
-    // Custom sunlit coastal gradient sky dome
-    const skyGeo = new THREE.SphereGeometry(180, 32, 20);
+    // Vivid Wind Waker coastal gradient sky dome + crisp cel sun disk
+    const skyGeo = new THREE.SphereGeometry(210, 32, 20);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color('#6b9ec2') },
-        midColor: { value: new THREE.Color('#b9d6e5') },
-        horizonColor: { value: new THREE.Color('#e6f0ec') },
-        sunDir: { value: new THREE.Vector3(0.55, 0.45, 0.65).normalize() },
+        topColor: { value: new THREE.Color('#196ac4') },
+        midColor: { value: new THREE.Color('#4cb6eb') },
+        horizonColor: { value: new THREE.Color('#e8f6e8') },
+        sunDir: { value: new THREE.Vector3(0.54, 0.42, -0.72).normalize() },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -403,27 +673,32 @@ export class TokenCityEngine {
         void main() {
           vec3 dir = normalize(vWorldPos);
           float h = clamp(dir.y, 0.0, 1.0);
-          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
-          col = mix(col, topColor, smoothstep(0.24, 0.85, h));
-          float sunAmt = max(dot(dir, sunDir), 0.0);
-          col += vec3(1.0, 0.92, 0.78) * pow(sunAmt, 24.0) * 0.42;
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
+          col = mix(col, topColor, smoothstep(0.22, 0.82, h));
+          float sunDot = max(dot(dir, sunDir), 0.0);
+          // Warm outer halo
+          col += vec3(1.0, 0.94, 0.72) * pow(sunDot, 18.0) * 0.48;
+          // Crisp Wind Waker cel sun disc
+          float sunDisc = smoothstep(0.994, 0.9965, sunDot);
+          col = mix(col, vec3(1.15, 1.08, 0.85), sunDisc);
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
     this.scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-    const hemi = new THREE.HemisphereLight('#eef7fc', '#b7a994', 0.92);
+    // Bright tropical hemisphere + crisp warm sunlight
+    const hemi = new THREE.HemisphereLight('#c4ecff', '#d6b87c', 0.96);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff5e4', 1.85);
-    sun.position.set(34, 46, 28);
+    const sun = new THREE.DirectionalLight('#fff5db', 1.95);
+    sun.position.set(36, 48, 28);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
     sun.shadow.mapSize.height = 2048;
     sun.shadow.camera.near = 5;
-    sun.shadow.camera.far = 140;
-    const d = 38;
+    sun.shadow.camera.far = 150;
+    const d = 40;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
@@ -431,127 +706,273 @@ export class TokenCityEngine {
     sun.shadow.bias = -0.0005;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight('#bfe0f5', 0.45);
-    rim.position.set(-28, 20, -32);
+    const rim = new THREE.DirectionalLight('#7cd8ff', 0.52);
+    rim.position.set(-32, 22, -34);
     this.scene.add(rim);
   }
 
-  // ---------- LIVING TOKEN CITY WORLD ----------
+  // ---------- WIND WAKER LIVING ISLAND WORLD ----------
 
   private buildTokenCityWorld() {
-    // 1. Animated Harbour Water
-    const waterGeo = new THREE.PlaneGeometry(320, 320, 52, 52);
+    // 1. Custom GLSL Wind Waker Great Sea Ocean Shader with animated swirls & shore foam rings
+    this.oceanUniforms = {
+      uTime: { value: 0 },
+      uDeepColor: { value: new THREE.Color('#0f76c4') },
+      uShallowColor: { value: new THREE.Color('#22b5df') },
+      uFoamColor: { value: new THREE.Color('#f4fcff') },
+    };
+
+    const waterGeo = new THREE.PlaneGeometry(380, 380, 96, 96);
     waterGeo.rotateX(-Math.PI / 2);
-    const posAttr = waterGeo.attributes.position as THREE.BufferAttribute;
-    this.waterBaseY = new Float32Array(posAttr.count);
-    for (let i = 0; i < posAttr.count; i++) {
-      this.waterBaseY[i] = posAttr.getY(i);
-    }
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: '#4e8ea8',
-      roughness: 0.2,
-      metalness: 0.15,
-      flatShading: true,
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: this.oceanUniforms,
+      vertexShader: `
+        uniform float uTime;
+        varying vec3 vWorldPos;
+        varying float vWave;
+        void main() {
+          vec3 pos = position;
+          float w = sin(pos.x * 0.14 + uTime * 1.45) * 0.24
+                  + cos(pos.z * 0.12 + uTime * 1.15) * 0.20
+                  + sin((pos.x + pos.z) * 0.08 - uTime * 0.9) * 0.14;
+          pos.y += w;
+          vWave = w;
+          vec4 wp = modelMatrix * vec4(pos, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uDeepColor;
+        uniform vec3 uShallowColor;
+        uniform vec3 uFoamColor;
+        varying vec3 vWorldPos;
+        varying float vWave;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+
+        void main() {
+          float dist = length(vWorldPos.xz);
+          // Shallow turquoise ring around the main island
+          float shallow = 1.0 - smoothstep(26.0, 56.0, dist);
+          vec3 col = mix(uDeepColor, uShallowColor, shallow);
+
+          // Crisp cel-shaded wave bands
+          float band = step(0.18, vWave);
+          col = mix(col, col * 1.16, band);
+
+          // Wind Waker stylized white cartoon sea-foam cellular lines
+          vec2 uv1 = vWorldPos.xz * 0.13 + vec2(uTime * 0.22, uTime * 0.15);
+          vec2 uv2 = vWorldPos.xz * 0.19 - vec2(uTime * 0.18, -uTime * 0.14);
+          float n1 = noise(uv1);
+          float n2 = noise(uv2);
+          float swirl = abs(n1 - n2);
+          float foamWeb = smoothstep(0.055, 0.02, swirl) * 0.42;
+
+          // Pulsing shore foam rings around the main island seawall (radius ~29-33)
+          float shoreDist = dist - 29.5;
+          float shoreWave = sin(shoreDist * 2.4 - uTime * 2.6) * 0.5 + 0.5;
+          float shoreFoam = (1.0 - smoothstep(0.0, 4.8, abs(shoreDist))) * step(0.52, shoreWave);
+          float innerCrest = (1.0 - smoothstep(0.0, 1.4, abs(dist - 29.2)));
+
+          float totalFoam = clamp(foamWeb + shoreFoam * 0.78 + innerCrest * 0.85, 0.0, 1.0);
+          col = mix(col, uFoamColor, totalFoam);
+
+          // Subtle horizon atmospheric blend
+          float fogAmt = smoothstep(78.0, 178.0, dist);
+          col = mix(col, vec3(0.58, 0.85, 0.95), fogAmt * 0.75);
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
     });
-    this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    this.waterMesh.position.y = -1.65;
-    this.waterMesh.receiveShadow = true;
-    this.cityGroup.add(this.waterMesh);
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.position.y = -1.65;
+    this.cityGroup.add(waterMesh);
 
-    // 2. Stepped Architectural Main Island
-    const seawallMat = new THREE.MeshStandardMaterial({ color: '#cfd9d3', roughness: 0.72 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: '#b33d1e', roughness: 0.55 });
-    const plazaMat = new THREE.MeshStandardMaterial({ color: '#e6eee9', roughness: 0.8 });
-    const roadMat = new THREE.MeshStandardMaterial({ color: '#394a42', roughness: 0.78 });
-    const laneMat = new THREE.MeshStandardMaterial({ color: '#dde8e1', roughness: 0.6 });
+    // 2. Stepped Warm Sandstone Island Base + Lush Grass Meadow + Cobble Avenues
+    const cliffMat = this.toon('#c79f67');
+    const beachMat = this.toon('#f5dda0');
+    const cobbleMat = this.toon('#fff5e0', { map: this.cobbleTex });
+    const grassMat = this.toon('#ffffff', { map: this.grassTex });
+    const rimRedMat = this.toon('#e2542b');
+    const goldMat = this.toon('#f4b829', { emissive: '#e59d14', emissiveIntensity: 0.2 });
 
-    const baseIsland = new THREE.Mesh(new THREE.CylinderGeometry(28.5, 31, 2.2, 40), seawallMat);
+    // Underwater sandy reef shelf
+    const sandShelf = new THREE.Mesh(new THREE.CylinderGeometry(30.4, 33.2, 1.2, 32), beachMat);
+    sandShelf.position.y = -1.95;
+    this.cityGroup.add(sandShelf);
+
+    // Coastal sandstone seawall
+    const baseIsland = new THREE.Mesh(new THREE.CylinderGeometry(28.5, 30.2, 2.2, 36), cliffMat);
     baseIsland.position.y = -1.1;
     baseIsland.receiveShadow = true;
     this.cityGroup.add(baseIsland);
 
-    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(28.4, 0.24, 10, 64), trimMat);
+    // Vibrant coral-red harbour parapet trim
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(28.4, 0.28, 10, 56), rimRedMat);
     rimRing.rotation.x = Math.PI / 2;
-    rimRing.position.y = 0.02;
+    rimRing.position.y = 0.05;
     this.cityGroup.add(rimRing);
 
-    const topDeck = new THREE.Mesh(new THREE.CylinderGeometry(27.8, 28, 0.16, 40), plazaMat);
+    // Top deck lush Outset meadow grass
+    const topDeck = new THREE.Mesh(new THREE.CylinderGeometry(27.9, 28.1, 0.18, 36), grassMat);
     topDeck.position.y = -0.02;
     topDeck.receiveShadow = true;
     this.cityGroup.add(topDeck);
 
-    // Radial Asphalt Avenues (N-S and E-W) + Central Roundabout
-    const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.08, 44), roadMat);
-    nsRoad.position.y = 0.04;
+    // Cobblestone Cross Avenues + Central Compass Roundabout
+    const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.1, 44.5), cobbleMat);
+    nsRoad.position.y = 0.05;
     nsRoad.receiveShadow = true;
     this.cityGroup.add(nsRoad);
 
-    const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(44, 0.08, 5.2), roadMat);
-    ewRoad.position.y = 0.04;
+    const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(44.5, 0.1, 5.5), cobbleMat);
+    ewRoad.position.y = 0.05;
     ewRoad.receiveShadow = true;
     this.cityGroup.add(ewRoad);
 
-    const roundabout = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.0, 0.1, 36), roadMat);
-    roundabout.position.y = 0.045;
+    const roundabout = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.5, 0.12, 32), cobbleMat);
+    roundabout.position.y = 0.06;
     roundabout.receiveShadow = true;
     this.cityGroup.add(roundabout);
 
-    // Central Compass Medallion Monument
-    const medBase = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 0.26, 32), plazaMat);
-    medBase.position.y = 0.14;
-    medBase.receiveShadow = true;
-    this.cityGroup.add(medBase);
+    // 3. Central Windfall Lighthouse & Spinning Red-Sail Windmill Monument
+    this.buildCentralLighthouse(goldMat, rimRedMat);
 
-    const medRing = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.09, 8, 48), trimMat);
-    medRing.rotation.x = Math.PI / 2;
-    medRing.position.y = 0.28;
-    this.cityGroup.add(medRing);
-
-    const obelisk = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.95, 0),
-      new THREE.MeshStandardMaterial({ color: '#1b2b22', metalness: 0.65, roughness: 0.22 })
-    );
-    obelisk.position.y = 2.1;
-    obelisk.scale.set(0.8, 1.55, 0.8);
-    obelisk.castShadow = true;
-    obelisk.name = 'centralObelisk';
-    this.cityGroup.add(obelisk);
-
-    const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.1, 1.45, 0.75, 8),
-      new THREE.MeshStandardMaterial({ color: '#d5e0d9', roughness: 0.55 })
-    );
-    pedestal.position.y = 0.6;
-    pedestal.castShadow = true;
-    pedestal.receiveShadow = true;
-    this.cityGroup.add(pedestal);
-
-    // Road lane dashes
-    for (let i = -18; i <= 18; i += 3) {
-      if (Math.abs(i) < 7) continue;
-      const d1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 1.2), laneMat);
-      d1.position.set(0, 0.055, i);
-      this.cityGroup.add(d1);
-      const d2 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.09, 0.18), laneMat);
-      d2.position.set(i, 0.055, 0);
-      this.cityGroup.add(d2);
-    }
-
-    // Corner Architectural City Blocks (Background Buildings + Trees + Lamps)
-    this.buildBackgroundBlocks();
+    // 4. Four Coastal Villages, District Boss Landmarks, Endless Horizon Archipelago & Sky Life
+    this.buildCoastalVillages();
     this.buildDistrictLandmarks();
     this.buildHorizonArchipelago();
-    this.buildAmbientDronesAndBuoys();
+    this.buildCloudsSeagullsAndBuoys();
   }
 
-  private buildBackgroundBlocks() {
-    const wallPalette = ['#f4f7f5', '#e4ece6', '#d8e3dc', '#ebe5db'];
-    const roofPalette = ['#b33d1e', '#2d5744', '#2e5d74', '#495a50'];
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: '#5f8ea6',
-      roughness: 0.15,
-      metalness: 0.55,
-    });
+  private buildCentralLighthouse(goldMat: THREE.MeshToonMaterial, redMat: THREE.MeshToonMaterial) {
+    const hub = new THREE.Group();
+
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.1, 0.55, 16), this.toon('#f7ebd0'));
+    plinth.position.y = 0.32;
+    plinth.receiveShadow = true;
+    this.addOutline(plinth, 1.03);
+    hub.add(plinth);
+
+    const compassRing = new THREE.Mesh(new THREE.TorusGeometry(3.55, 0.12, 8, 40), goldMat);
+    compassRing.rotation.x = Math.PI / 2;
+    compassRing.position.y = 0.62;
+    hub.add(compassRing);
+
+    // Tapered Windfall-style striped stone lighthouse tower
+    const towerLower = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.55, 2.05, 3.6, 12),
+      this.toon('#fbf2dc', { map: this.plasterTex })
+    );
+    towerLower.position.y = 2.35;
+    towerLower.castShadow = true;
+    this.addOutline(towerLower, 1.045);
+    hub.add(towerLower);
+
+    const redStripe = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.6, 1.35, 12), redMat);
+    redStripe.position.y = 4.75;
+    redStripe.castShadow = true;
+    this.addOutline(redStripe, 1.05);
+    hub.add(redStripe);
+
+    const towerUpper = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.22, 1.42, 1.55, 12),
+      this.toon('#fbf2dc')
+    );
+    towerUpper.position.y = 6.15;
+    towerUpper.castShadow = true;
+    this.addOutline(towerUpper, 1.05);
+    hub.add(towerUpper);
+
+    // Glowing golden lantern room
+    const lantern = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.05, 1.05, 1.15, 10),
+      this.toon('#fff2a6', { emissive: '#ffbf2e', emissiveIntensity: 1.35 })
+    );
+    lantern.position.y = 7.45;
+    hub.add(lantern);
+
+    // Conical terracotta lighthouse cap
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.65, 1.85, 12), redMat);
+    cap.position.y = 8.95;
+    cap.castShadow = true;
+    this.addOutline(cap, 1.055);
+    hub.add(cap);
+
+    const spireOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), goldMat);
+    spireOrb.position.y = 10.15;
+    hub.add(spireOrb);
+
+    // Spinning Windmill Sails mounted on the south face!
+    const sailHub = new THREE.Group();
+    sailHub.position.set(0, 5.2, 1.62);
+    const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.35, 10), goldMat);
+    hubCap.rotation.x = Math.PI / 2;
+    sailHub.add(hubCap);
+
+    const sailWoodMat = this.toon('#7d4f2a');
+    const sailClothMat = this.toon('#fff5dc');
+    const sailTrimMat = this.toon('#e2542b');
+
+    for (let i = 0; i < 4; i++) {
+      const armGrp = new THREE.Group();
+      armGrp.rotation.z = (i * Math.PI) / 2;
+
+      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.3, 0.1), sailWoodMat);
+      spar.position.y = 1.65;
+      armGrp.add(spar);
+
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.35, 0.05), i % 2 === 0 ? sailClothMat : sailTrimMat);
+      cloth.position.set(0.48, 1.9, 0.04);
+      cloth.castShadow = true;
+      armGrp.add(cloth);
+
+      sailHub.add(armGrp);
+    }
+    hub.add(sailHub);
+    this.windmillBlades = sailHub;
+
+    // Rotating golden sunbeam cone inside lantern
+    const beamPivot = new THREE.Group();
+    beamPivot.position.y = 7.45;
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(2.2, 11, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#ffe585',
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    beam.rotation.z = Math.PI / 2;
+    beam.position.x = 6.2;
+    beamPivot.add(beam);
+    hub.add(beamPivot);
+    this.lighthouseBeam = beamPivot;
+
+    this.cityGroup.add(hub);
+  }
+
+  private buildCoastalVillages() {
+    const roofColors = ['#d9532f', '#199a62', '#1274b8', '#e59d14'];
+    const trimMat = this.toon('#6e4425');
+    const windowMat = this.toon('#ffe994', { emissive: '#ffbf36', emissiveIntensity: 0.7 });
 
     const clusters = [
       { cx: -11.5, cz: 11.5 },
@@ -561,196 +982,209 @@ export class TokenCityEngine {
     ];
 
     clusters.forEach((c, idx) => {
-      // Grassy garden terrace
-      const park = new THREE.Mesh(
-        new THREE.BoxGeometry(10.8, 0.22, 10.8),
-        new THREE.MeshStandardMaterial({ color: '#8ab499', roughness: 0.88 })
+      // Sunlit raised garden mound
+      const mound = new THREE.Mesh(
+        new THREE.CylinderGeometry(6.3, 6.9, 0.42, 12),
+        this.toon('#ffffff', { map: this.grassTex })
       );
-      park.position.set(c.cx, 0.1, c.cz);
-      park.receiveShadow = true;
-      this.cityGroup.add(park);
+      mound.position.set(c.cx, 0.16, c.cz);
+      mound.receiveShadow = true;
+      this.cityGroup.add(mound);
 
-      // 2 stepped architectural buildings per quadrant
+      // 2 Windfall-style Mediterranean coastal cottages per quadrant
       for (let b = 0; b < 2; b++) {
-        const bw = b === 0 ? 3.8 : 2.8;
-        const bd = b === 0 ? 3.6 : 2.8;
-        const bh = b === 0 ? 4.8 + (idx % 2) * 1.4 : 3.2 + ((idx + 1) % 2) * 1.1;
-        const bx = c.cx + (b === 0 ? -1.8 : 2.3) * (c.cx < 0 ? 1 : -1);
-        const bz = c.cz + (b === 0 ? -1.4 : 2.1) * (c.cz < 0 ? 1 : -1);
+        const bw = b === 0 ? 3.5 : 2.6;
+        const bd = b === 0 ? 3.2 : 2.5;
+        const bh = b === 0 ? 3.0 + (idx % 2) * 0.7 : 2.25;
+        const bx = c.cx + (b === 0 ? -1.4 : 2.0) * (c.cx < 0 ? 1 : -1);
+        const bz = c.cz + (b === 0 ? -1.2 : 1.9) * (c.cz < 0 ? 1 : -1);
 
-        const grp = new THREE.Group();
-        grp.position.set(bx, 0.2, bz);
+        const house = new THREE.Group();
+        house.position.set(bx, 0.35, bz);
+        house.rotation.y = (idx * 0.5 + b * 0.9) * Math.PI * 0.25;
 
+        // Warm plaster cottage walls
         const body = new THREE.Mesh(
           new THREE.BoxGeometry(bw, bh, bd),
-          new THREE.MeshStandardMaterial({
-            color: wallPalette[(idx + b) % wallPalette.length],
-            roughness: 0.65,
-          })
+          this.toon('#fff6df', { map: this.plasterTex })
         );
         body.position.y = bh / 2;
         body.castShadow = true;
         body.receiveShadow = true;
-        grp.add(body);
+        this.addOutline(body, 1.04);
+        house.add(body);
 
-        // Roof cap
+        // Timber foundation plinth
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.16, 0.42, bd + 0.16), trimMat);
+        plinth.position.y = 0.21;
+        house.add(plinth);
+
+        // Pitched pyramidal Wind Waker terracotta/emerald roof
         const roof = new THREE.Mesh(
-          new THREE.BoxGeometry(bw + 0.25, 0.28, bd + 0.25),
-          new THREE.MeshStandardMaterial({
-            color: roofPalette[(idx + b) % roofPalette.length],
-            roughness: 0.5,
+          new THREE.ConeGeometry(Math.max(bw, bd) * 0.84, 1.85, 4),
+          this.toon(roofColors[(idx + b) % roofColors.length], {
+            map: (idx + b) % 2 === 0 ? this.roofTex : undefined,
           })
         );
-        roof.position.y = bh + 0.14;
+        roof.position.y = bh + 0.9;
+        roof.rotation.y = Math.PI / 4;
         roof.castShadow = true;
-        grp.add(roof);
+        this.addOutline(roof, 1.05);
+        house.add(roof);
 
-        // Crisp recessed architectural window bands
-        for (let wy = 1.2; wy < bh - 0.6; wy += 1.25) {
-          const band = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.06, 0.42, bd - 0.55), glassMat);
-          band.position.y = wy;
-          grp.add(band);
-          const band2 = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.55, 0.42, bd + 0.06), glassMat);
-          band2.position.y = wy;
-          grp.add(band2);
-        }
+        // Warm glowing cottage windows & timber door
+        const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.12), windowMat);
+        win1.position.set(-bw * 0.22, bh * 0.58, bd / 2 + 0.03);
+        const win2 = win1.clone();
+        win2.position.x = bw * 0.22;
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.25, 0.14), trimMat);
+        door.position.set(0, 0.68, bd / 2 + 0.03);
+        house.add(win1, win2, door);
 
-        this.cityGroup.add(grp);
+        this.cityGroup.add(house);
       }
 
-      // Stylized trees around the quadrant
+      // Stylized Wind Waker swirl trees & island palms
       const treeOffsets = [
-        [3.6, -3.5],
-        [-3.6, 3.6],
-        [3.8, 3.4],
+        [3.6, -3.3],
+        [-3.5, 3.5],
+        [3.6, 3.2],
       ];
       treeOffsets.forEach(([ox, oz], ti) => {
-        const tree = this.createStylizedTree();
-        tree.position.set(c.cx + ox, 0.2, c.cz + oz);
-        tree.scale.setScalar(0.85 + ((idx + ti) % 3) * 0.14);
+        const tree = ti === 0 ? this.createIslandPalm() : this.createWindWakerTree();
+        tree.position.set(c.cx + ox, 0.34, c.cz + oz);
+        tree.scale.setScalar(0.88 + ((idx + ti) % 3) * 0.14);
         this.cityGroup.add(tree);
-        this.trees.push({ mesh: tree, phase: idx * 1.4 + ti * 0.9 });
+        this.trees.push({ mesh: tree, phase: idx * 1.4 + ti * 1.1 });
       });
     });
 
-    // Architectural streetlamps along main roads
+    // Warm coastal harbour lanterns along the main avenues
     const lampSpots = [
-      [-3.4, 9.5], [3.4, 9.5], [-3.4, -9.5], [3.4, -9.5],
-      [-9.5, 3.4], [9.5, 3.4], [-9.5, -3.4], [9.5, -3.4],
+      [-3.5, 9.6], [3.5, 9.6], [-3.5, -9.6], [3.5, -9.6],
+      [-9.6, 3.5], [9.6, 3.5], [-9.6, -3.5], [9.6, -3.5],
     ];
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#2b3b33', metalness: 0.5, roughness: 0.4 });
-    const bulbMat = new THREE.MeshStandardMaterial({
-      color: '#fff4d6',
-      emissive: '#f5be5b',
-      emissiveIntensity: 0.8,
-    });
+    const poleMat = this.toon('#283b4f');
+    const bulbMat = this.toon('#fff6c7', { emissive: '#ffbe30', emissiveIntensity: 1.35 });
     lampSpots.forEach(([lx, lz]) => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 3.2, 8), poleMat);
-      pole.position.set(lx, 1.6, lz);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 3.3, 8), poleMat);
+      pole.position.set(lx, 1.65, lz);
       pole.castShadow = true;
       this.cityGroup.add(pole);
 
-      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), bulbMat);
-      globe.position.set(lx, 3.3, lz);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.32, 6), this.toon('#e2542b'));
+      cap.position.set(lx, 3.52, lz);
+      this.cityGroup.add(cap);
+
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), bulbMat);
+      globe.position.set(lx, 3.22, lz);
       this.cityGroup.add(globe);
     });
   }
 
-  private createStylizedTree(): THREE.Group {
+  private createWindWakerTree(): THREE.Group {
     const g = new THREE.Group();
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.14, 0.22, 1.5, 7),
-      new THREE.MeshStandardMaterial({ color: '#6e523c', roughness: 0.85 })
-    );
-    trunk.position.y = 0.75;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.28, 1.6, 7), this.toon('#7d502d'));
+    trunk.position.y = 0.8;
     trunk.castShadow = true;
+    this.addOutline(trunk, 1.07);
     g.add(trunk);
 
-    const leafColors = ['#2d6b4a', '#3c835b', '#4e966c'];
-    const tiers = [
-      { y: 1.85, r: 1.05, s: 0.72 },
-      { y: 2.55, r: 0.82, s: 0.75 },
-      { y: 3.1, r: 0.52, s: 0.78 },
+    const leafColors = ['#2ea355', '#42bd5e', '#65d468'];
+    const puffs = [
+      { x: 0, y: 2.05, z: 0, r: 1.12 },
+      { x: 0.62, y: 2.45, z: 0.25, r: 0.72 },
+      { x: -0.58, y: 2.5, z: -0.25, r: 0.68 },
+      { x: 0, y: 2.95, z: 0, r: 0.65 },
     ];
-    tiers.forEach((t, i) => {
-      const crown = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(t.r, 1),
-        new THREE.MeshStandardMaterial({ color: leafColors[i], roughness: 0.78, flatShading: true })
-      );
-      crown.position.y = t.y;
-      crown.scale.y = t.s;
+    puffs.forEach((p, i) => {
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(p.r, 1), this.toon(leafColors[i % 3]));
+      crown.position.set(p.x, p.y, p.z);
       crown.castShadow = true;
-      crown.receiveShadow = true;
+      this.addOutline(crown, 1.06);
       g.add(crown);
     });
     return g;
   }
 
+  private createIslandPalm(): THREE.Group {
+    const g = new THREE.Group();
+    const segMat = this.toon('#8c5d33');
+    for (let i = 0; i < 4; i++) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.14 - i * 0.015, 0.19 - i * 0.015, 0.85, 7), segMat);
+      seg.position.set(i * 0.14, 0.42 + i * 0.78, 0);
+      seg.rotation.z = -0.14 - i * 0.04;
+      seg.castShadow = true;
+      g.add(seg);
+    }
+    const frondMat = this.toon('#34b55c');
+    for (let f = 0; f < 5; f++) {
+      const ang = (f / 5) * Math.PI * 2;
+      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.9, 5), frondMat);
+      frond.position.set(0.45 + Math.cos(ang) * 0.75, 3.2, Math.sin(ang) * 0.75);
+      frond.rotation.z = -Math.PI * 0.42;
+      frond.rotation.y = -ang;
+      frond.castShadow = true;
+      g.add(frond);
+    }
+    return g;
+  }
+
   private createBossCharacter(accentHex: string, prop: 'dice' | 'scanner' | 'chai' | 'visor'): THREE.Group {
     const g = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#d9a47c', roughness: 0.65 });
-    const coatMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.5 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#1b2822', roughness: 0.55 });
+    const skinMat = this.toon('#e8b288');
+    const coatMat = this.toon(accentHex);
+    const darkMat = this.toon('#182a3d');
 
-    // Legs
-    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.45, 6, 8), darkMat);
-    legL.position.set(-0.2, 0.45, 0);
+    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.45, 6, 8), darkMat);
+    legL.position.set(-0.22, 0.45, 0);
     legL.castShadow = true;
     const legR = legL.clone();
-    legR.position.x = 0.2;
+    legR.position.x = 0.22;
     g.add(legL, legR);
 
-    // Torso coat
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.46, 1.05, 10), coatMat);
-    torso.position.y = 1.28;
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.5, 1.1, 10), coatMat);
+    torso.position.y = 1.3;
     torso.castShadow = true;
+    this.addOutline(torso, 1.07);
     g.add(torso);
 
-    // Head
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 14), skinMat);
-    head.position.y = 2.12;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 14), skinMat);
+    head.position.y = 2.18;
     head.castShadow = true;
+    this.addOutline(head, 1.07);
     g.add(head);
 
-    // Distinct character prop
     if (prop === 'dice') {
-      const visor = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55, 0.14, 0.22),
-        new THREE.MeshStandardMaterial({ color: '#1b2822', metalness: 0.6, roughness: 0.2 })
-      );
-      visor.position.set(0, 2.2, 0.24);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.24), darkMat);
+      visor.position.set(0, 2.24, 0.26);
       g.add(visor);
-      const die = new THREE.Mesh(
-        new THREE.BoxGeometry(0.34, 0.34, 0.34),
-        new THREE.MeshStandardMaterial({ color: '#f8fbf9', roughness: 0.3 })
-      );
-      die.position.set(0.68, 1.55, 0.22);
+      const die = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), this.toon('#fff9eb'));
+      die.position.set(0.75, 1.62, 0.25);
       die.rotation.set(0.5, 0.6, 0.2);
+      this.addOutline(die, 1.08);
       g.add(die);
     } else if (prop === 'scanner') {
       const helmet = new THREE.Mesh(
-        new THREE.SphereGeometry(0.38, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-        new THREE.MeshStandardMaterial({ color: '#e6a825', roughness: 0.35, metalness: 0.2 })
+        new THREE.SphereGeometry(0.42, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        this.toon('#f4b829')
       );
-      helmet.position.y = 2.16;
+      helmet.position.y = 2.22;
+      this.addOutline(helmet, 1.06);
       g.add(helmet);
     } else if (prop === 'chai') {
       const blindfold = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.36, 0.36, 0.14, 16),
-        new THREE.MeshStandardMaterial({ color: '#f5efe6', roughness: 0.7 })
+        new THREE.CylinderGeometry(0.4, 0.4, 0.16, 16),
+        this.toon('#fff5df')
       );
-      blindfold.position.y = 2.16;
+      blindfold.position.y = 2.2;
       g.add(blindfold);
     } else if (prop === 'visor') {
       const holo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.36, 0.05, 8, 24, Math.PI),
-        new THREE.MeshStandardMaterial({
-          color: '#a97bf5',
-          emissive: '#7b45cf',
-          emissiveIntensity: 0.8,
-        })
+        new THREE.TorusGeometry(0.4, 0.06, 8, 24, Math.PI),
+        this.toon('#c294ff', { emissive: '#9454f5', emissiveIntensity: 1.1 })
       );
-      holo.position.set(0, 2.16, 0.08);
+      holo.position.set(0, 2.2, 0.08);
       holo.rotation.x = Math.PI / 2;
       g.add(holo);
     }
@@ -758,59 +1192,92 @@ export class TokenCityEngine {
     return g;
   }
 
+  /** Physical Wind Waker Red-Gold Seal Gate that stands in front of locked episodes (E2, E3, E4) */
+  private createLockedSeaGate(): THREE.Group {
+    const gate = new THREE.Group();
+    const postMat = this.toon('#24384f');
+    const barMat = this.toon('#e2542b', { emissive: '#e2542b', emissiveIntensity: 0.7 });
+    const crystalMat = this.toon('#ff6442', { emissive: '#ff4824', emissiveIntensity: 1.15 });
+
+    [-2.5, 2.5].forEach((px) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 2.6, 8), postMat);
+      post.position.set(px, 1.3, 0);
+      post.castShadow = true;
+      this.addOutline(post, 1.07);
+      gate.add(post);
+    });
+
+    const beam1 = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.28, 0.24), barMat);
+    beam1.position.set(0, 1.75, 0);
+    const beam2 = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.22, 0.22), barMat);
+    beam2.position.set(0, 0.95, 0);
+    gate.add(beam1, beam2);
+
+    const lockGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), crystalMat);
+    lockGem.position.set(0, 2.5, 0);
+    lockGem.name = 'lockGem';
+    this.addOutline(lockGem, 1.08);
+    gate.add(lockGem);
+
+    return gate;
+  }
+
   private buildDistrictLandmarks() {
-    EPISODE_ORDER.forEach((id) => {
+    EPISODE_ORDER.forEach((id, epIdx) => {
       const ep = EPISODES[id];
       const [wx, , wz] = ep.worldPos;
       const group = new THREE.Group();
       group.position.set(wx, 0, wz);
 
-      // Circular architectural stage pad
+      // Sunlit sandstone boss plaza stage
       const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(4.4, 4.7, 0.24, 32),
-        new THREE.MeshStandardMaterial({ color: '#eef4f0', roughness: 0.7 })
+        new THREE.CylinderGeometry(4.5, 4.9, 0.3, 28),
+        this.toon('#fbf0d6', { map: this.cobbleTex })
       );
-      pad.position.y = 0.12;
+      pad.position.y = 0.14;
       pad.receiveShadow = true;
       group.add(pad);
 
       const padRing = new THREE.Mesh(
-        new THREE.TorusGeometry(4.35, 0.11, 8, 48),
-        new THREE.MeshStandardMaterial({ color: ep.accentHex, roughness: 0.45 })
+        new THREE.TorusGeometry(4.48, 0.14, 8, 44),
+        this.toon(ep.accentHex)
       );
       padRing.rotation.x = Math.PI / 2;
-      padRing.position.y = 0.25;
+      padRing.position.y = 0.3;
       group.add(padRing);
 
-      // Light conduit running from central hub to this district
-      const distLen = Math.hypot(wx, wz) - 8.5;
+      // Energy conduit strip running from Lighthouse Hub to this district
+      const distLen = Math.hypot(wx, wz) - 8.2;
       const conduitMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.36, 0.11, distLen),
-        new THREE.MeshStandardMaterial({ color: '#9fb2a8', roughness: 0.4 })
+        new THREE.BoxGeometry(0.45, 0.14, distLen),
+        this.toon('#7a8c9c')
       );
-      const midX = wx * 0.5;
-      const midZ = wz * 0.5;
-      conduitMesh.position.set(midX, 0.07, midZ);
-      conduitMesh.lookAt(wx, 0.07, wz);
+      conduitMesh.position.set(wx * 0.5, 0.08, wz * 0.5);
+      conduitMesh.lookAt(wx, 0.08, wz);
       this.cityGroup.add(conduitMesh);
 
-      const accentLight = new THREE.PointLight(ep.accentHex, 1.4, 18);
-      accentLight.position.set(0, 5.2, 0);
+      const accentLight = new THREE.PointLight(ep.accentHex, 2.0, 20);
+      accentLight.position.set(0, 5.4, 0);
       group.add(accentLight);
 
-      // Floating diamond mission beacon
+      // Floating glowing diamond mission crystal
       const beacon = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.55, 0),
-        new THREE.MeshStandardMaterial({
-          color: ep.accentHex,
-          emissive: ep.accentHex,
-          emissiveIntensity: 0.4,
-          roughness: 0.25,
-          metalness: 0.35,
-        })
+        new THREE.OctahedronGeometry(0.62, 0),
+        this.toon(ep.accentHex, { emissive: ep.accentHex, emissiveIntensity: 0.85 })
       );
-      beacon.position.set(0, 4.6, 0);
+      beacon.position.set(0, 4.8, 0);
+      this.addOutline(beacon, 1.09);
       group.add(beacon);
+
+      // Physical Lock Gate positioned at the road entrance for Episodes 2, 3, and 4
+      let lockGate: THREE.Group | undefined;
+      if (epIdx > 0) {
+        lockGate = this.createLockedSeaGate();
+        const dirToHub = new THREE.Vector3(-wx, 0, -wz).normalize();
+        lockGate.position.set(dirToHub.x * 5.2, 0, dirToHub.z * 5.2);
+        lockGate.lookAt(0, 0, 0);
+        group.add(lockGate);
+      }
 
       const rig: LandmarkRig = {
         group,
@@ -818,271 +1285,216 @@ export class TokenCityEngine {
         beacon,
         bossGroup: new THREE.Group(),
         conduitMesh,
+        lockGate,
         unlocked: false,
+        playable: epIdx === 0,
       };
 
-      // District-specific signature 3D architecture
       if (id === 'l0-what-is-an-llm') {
-        // SOUTH GATE: Rajan's Suspension Toll Bridge + Giant Dice Totem
-        const pylonMat = new THREE.MeshStandardMaterial({ color: '#b33d1e', roughness: 0.45 });
+        // SOUTH GATE: Rajan's Coral Toll Bridge & Giant Probability Dice Totem
+        const pylonMat = this.toon('#e2542b');
         [-3.2, 3.2].forEach((px) => {
-          const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.8, 7.2, 0.8), pylonMat);
-          pylon.position.set(px, 3.6, 3.4);
+          const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.88, 7.4, 0.88), pylonMat);
+          pylon.position.set(px, 3.7, 3.4);
           pylon.castShadow = true;
+          this.addOutline(pylon, 1.05);
           group.add(pylon);
         });
-        const arch = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.75, 0.85), pylonMat);
-        arch.position.set(0, 6.8, 3.4);
+        const arch = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.85, 0.95), pylonMat);
+        arch.position.set(0, 7.0, 3.4);
         arch.castShadow = true;
+        this.addOutline(arch, 1.05);
         group.add(arch);
 
-        // Toll booth
         const booth = new THREE.Mesh(
-          new THREE.BoxGeometry(2.1, 2.3, 1.8),
-          new THREE.MeshStandardMaterial({ color: '#f3f7f4', roughness: 0.55 })
+          new THREE.BoxGeometry(2.2, 2.35, 1.9),
+          this.toon('#fff5dc', { map: this.plasterTex })
         );
-        booth.position.set(-3.1, 1.25, 0.6);
+        booth.position.set(-3.1, 1.3, 0.6);
         booth.castShadow = true;
+        this.addOutline(booth, 1.05);
         group.add(booth);
 
-        // Lifting toll arm
         const armPivot = new THREE.Group();
-        armPivot.position.set(-2.1, 1.35, 1.3);
-        const arm = new THREE.Mesh(
-          new THREE.BoxGeometry(4.4, 0.16, 0.16),
-          new THREE.MeshStandardMaterial({ color: '#e5a324', roughness: 0.4 })
-        );
+        armPivot.position.set(-2.1, 1.4, 1.3);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 0.18), this.toon('#f4b829'));
         arm.position.x = 2.1;
         armPivot.add(arm);
         group.add(armPivot);
         rig.tollArm = armPivot;
 
-        // Floating Probability Dice Totem
         const totem = new THREE.Group();
-        totem.position.set(0, 8.9, 3.4);
+        totem.position.set(0, 9.2, 3.4);
         const ico = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(1.15, 0),
-          new THREE.MeshStandardMaterial({
-            color: '#f7faf8',
-            metalness: 0.45,
-            roughness: 0.2,
-            emissive: '#b33d1e',
-            emissiveIntensity: 0.16,
-          })
+          new THREE.IcosahedronGeometry(1.22, 0),
+          this.toon('#fff9ec', { emissive: '#e2542b', emissiveIntensity: 0.3 })
         );
         ico.castShadow = true;
+        this.addOutline(ico, 1.06);
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(1.7, 0.08, 10, 36),
-          new THREE.MeshStandardMaterial({ color: '#e0a01c', metalness: 0.7, roughness: 0.25 })
+          new THREE.TorusGeometry(1.8, 0.1, 10, 36),
+          this.toon('#f4b829', { emissive: '#f4b829', emissiveIntensity: 0.45 })
         );
         totem.add(ico, ring);
         group.add(totem);
         rig.diceTotem = totem;
 
         rig.bossGroup = this.createBossCharacter(ep.accentHex, 'dice');
-        rig.bossGroup.position.set(-1.3, 0.24, -0.5);
+        rig.bossGroup.position.set(-1.3, 0.28, -0.5);
         group.add(rig.bossGroup);
       } else if (id === 'l0-tokens') {
-        // WEST DOCKS: Maya's Harbour Crane + BPE Crates + Bobbing Cargo Barge
-        const craneMat = new THREE.MeshStandardMaterial({ color: '#15663a', roughness: 0.45, metalness: 0.35 });
-        const mast = new THREE.Mesh(new THREE.BoxGeometry(0.9, 7.6, 0.9), craneMat);
-        mast.position.set(-3.4, 3.8, -2.2);
+        // WEST DOCKS: Maya's Emerald Harbour Crane + BPE Crates + Sail Cargo Boat
+        const craneMat = this.toon('#199a62');
+        const mast = new THREE.Mesh(new THREE.BoxGeometry(0.95, 7.8, 0.95), craneMat);
+        mast.position.set(-3.4, 3.9, -2.2);
         mast.castShadow = true;
+        this.addOutline(mast, 1.05);
         group.add(mast);
 
         const boomPivot = new THREE.Group();
-        boomPivot.position.set(-3.4, 7.4, -2.2);
-        const boom = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.55, 0.55), craneMat);
-        boom.position.x = 2.6;
+        boomPivot.position.set(-3.4, 7.6, -2.2);
+        const boom = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.6, 0.6), craneMat);
+        boom.position.x = 2.7;
         boom.castShadow = true;
+        this.addOutline(boom, 1.05);
         boomPivot.add(boom);
 
         const hookGroup = new THREE.Group();
-        hookGroup.position.set(5.2, -1.6, 0);
-        const cable = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.04, 0.04, 2.8, 6),
-          new THREE.MeshStandardMaterial({ color: '#1e2c24' })
-        );
+        hookGroup.position.set(5.3, -1.6, 0);
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.8, 6), this.toon('#182a3d'));
         cable.position.y = 0.8;
-        const hangingCrate = new THREE.Mesh(
-          new THREE.BoxGeometry(1.3, 1.0, 1.3),
-          new THREE.MeshStandardMaterial({ color: '#d4552f', roughness: 0.45 })
-        );
+        const hangingCrate = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.05, 1.35), this.toon('#e2542b'));
         hangingCrate.position.y = -0.6;
         hangingCrate.castShadow = true;
+        this.addOutline(hangingCrate, 1.06);
         hookGroup.add(cable, hangingCrate);
         boomPivot.add(hookGroup);
         group.add(boomPivot);
         rig.craneBoom = boomPivot;
         rig.craneHook = hookGroup;
 
-        // Stacked BPE Shipping Containers
-        const crateColors = ['#15663a', '#e09a24', '#266987', '#c44b2b'];
+        const crateColors = ['#199a62', '#f4b829', '#1274b8', '#e2542b'];
         [
-          [-3.2, 0.75, 2.2],
-          [-3.2, 0.75, 0.6],
-          [-3.2, 1.95, 1.4],
-          [-1.5, 0.65, 2.9],
+          [-3.2, 0.78, 2.2],
+          [-3.2, 0.78, 0.6],
+          [-3.2, 1.98, 1.4],
+          [-1.5, 0.68, 2.9],
         ].forEach(([cx, cy, cz], i) => {
-          const box = new THREE.Mesh(
-            new THREE.BoxGeometry(1.55, 1.15, 1.35),
-            new THREE.MeshStandardMaterial({ color: crateColors[i % crateColors.length], roughness: 0.55 })
-          );
+          const box = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.15, 1.35), this.toon(crateColors[i % 4]));
           box.position.set(cx, cy, cz);
           box.castShadow = true;
-          box.receiveShadow = true;
+          this.addOutline(box, 1.06);
           group.add(box);
         });
 
-        // Bobbing harbour barge just off the West pier
+        // Wind Waker Red-Sailed Cargo Boat bobbing off West Docks
         const barge = new THREE.Group();
         barge.position.set(-12.5, -1.25, 0);
-        const hull = new THREE.Mesh(
-          new THREE.BoxGeometry(4.2, 0.85, 7.6),
-          new THREE.MeshStandardMaterial({ color: '#2b3e36', roughness: 0.6 })
-        );
-        const c1 = new THREE.Mesh(
-          new THREE.BoxGeometry(2.6, 1.4, 2.4),
-          new THREE.MeshStandardMaterial({ color: '#b33d1e', roughness: 0.5 })
-        );
-        c1.position.set(0, 1.1, -1.4);
-        const c2 = new THREE.Mesh(
-          new THREE.BoxGeometry(2.6, 1.4, 2.4),
-          new THREE.MeshStandardMaterial({ color: '#15663a', roughness: 0.5 })
-        );
-        c2.position.set(0, 1.1, 1.5);
-        barge.add(hull, c1, c2);
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.95, 7.8), this.toon('#8c4f28'));
+        this.addOutline(hull, 1.04);
+        const boatMast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 6.2, 8), this.toon('#6e3b1b'));
+        boatMast.position.set(0, 3.2, 0);
+        const boatSail = new THREE.Mesh(new THREE.BoxGeometry(3.6, 3.4, 0.14), this.toon('#fff5dc'));
+        boatSail.position.set(0, 3.7, 0.2);
+        const sailStripe = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.7, 0.18), this.toon('#e2542b'));
+        sailStripe.position.set(0, 3.7, 0.22);
+        barge.add(hull, boatMast, boatSail, sailStripe);
         group.add(barge);
         rig.barge = barge;
 
         rig.bossGroup = this.createBossCharacter(ep.accentHex, 'scanner');
-        rig.bossGroup.position.set(1.2, 0.24, -0.5);
+        rig.bossGroup.position.set(1.2, 0.28, -0.5);
         group.add(rig.bossGroup);
       } else if (id === 'l0-embeddings') {
-        // EAST PIER: Kabir's Chai Kiosk + Swaying Lanterns + Floating Vector Islands
+        // EAST PIER: Kabir's Chai Pavilion + Swaying Lanterns + Floating Vector Islands
         const kiosk = new THREE.Mesh(
-          new THREE.BoxGeometry(2.8, 2.2, 2.6),
-          new THREE.MeshStandardMaterial({ color: '#efe7dc', roughness: 0.7 })
+          new THREE.BoxGeometry(2.9, 2.3, 2.7),
+          this.toon('#fbf0d6', { map: this.plasterTex })
         );
-        kiosk.position.set(3.2, 1.3, 1.6);
+        kiosk.position.set(3.2, 1.35, 1.6);
         kiosk.castShadow = true;
+        this.addOutline(kiosk, 1.05);
         group.add(kiosk);
 
-        const roof = new THREE.Mesh(
-          new THREE.ConeGeometry(2.4, 1.15, 4),
-          new THREE.MeshStandardMaterial({ color: '#1f5c7a', roughness: 0.5 })
-        );
-        roof.position.set(3.2, 2.95, 1.6);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(2.55, 1.3, 4), this.toon('#1274b8'));
+        roof.position.set(3.2, 3.1, 1.6);
         roof.rotation.y = Math.PI / 4;
         roof.castShadow = true;
+        this.addOutline(roof, 1.05);
         group.add(roof);
 
-        // Glowing hanging lanterns
         rig.lanterns = [];
-        const lanternMat = new THREE.MeshStandardMaterial({
-          color: '#ffdf9c',
-          emissive: '#f09c2b',
-          emissiveIntensity: 0.9,
-        });
+        const lanternMat = this.toon('#ffea9c', { emissive: '#ffaa1d', emissiveIntensity: 1.35 });
         [
-          [1.6, 3.0, 2.8],
-          [1.6, 3.0, 0.4],
-          [4.6, 3.0, 2.8],
+          [1.6, 3.1, 2.8],
+          [1.6, 3.1, 0.4],
+          [4.6, 3.1, 2.8],
         ].forEach(([lx, ly, lz]) => {
-          const l = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 10), lanternMat);
+          const l = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), lanternMat);
           l.position.set(lx, ly, lz);
           group.add(l);
           rig.lanterns!.push(l);
         });
 
-        // Floating Semantic Vector Islands orbiting above the pier
         rig.floatingIslands = [];
-        const islandCols = ['#2a82a8', '#22965e', '#d68a1c', '#7b4cc2'];
+        const islandCols = ['#1274b8', '#199a62', '#f4b829', '#7b47c7'];
         for (let i = 0; i < 4; i++) {
           const isl = new THREE.Group();
-          const rock = new THREE.Mesh(
-            new THREE.ConeGeometry(1.05, 1.5, 6),
-            new THREE.MeshStandardMaterial({ color: '#d7e2dc', roughness: 0.7, flatShading: true })
-          );
+          const rock = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.6, 6), this.toon('#c9a46c'));
           rock.rotation.x = Math.PI;
           const cap = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.05, 1.0, 0.28, 6),
-            new THREE.MeshStandardMaterial({
-              color: islandCols[i],
-              emissive: islandCols[i],
-              emissiveIntensity: 0.25,
-              roughness: 0.45,
-            })
+            new THREE.CylinderGeometry(1.12, 1.05, 0.34, 6),
+            this.toon(islandCols[i], { emissive: islandCols[i], emissiveIntensity: 0.35 })
           );
-          cap.position.y = 0.85;
+          cap.position.y = 0.88;
+          this.addOutline(cap, 1.06);
           isl.add(rock, cap);
           const ang = (i / 4) * Math.PI * 2;
-          isl.position.set(3.6 + Math.cos(ang) * 3.1, 5.8 + (i % 2) * 0.9, -1.6 + Math.sin(ang) * 3.1);
+          isl.position.set(3.6 + Math.cos(ang) * 3.2, 5.9 + (i % 2) * 0.9, -1.6 + Math.sin(ang) * 3.2);
           group.add(isl);
           rig.floatingIslands.push(isl);
         }
 
-        // Translucent fog halo when locked
         const fogRing = new THREE.Mesh(
-          new THREE.TorusGeometry(4.4, 0.75, 10, 32),
-          new THREE.MeshStandardMaterial({
-            color: '#eef5f2',
-            transparent: true,
-            opacity: 0.42,
-            roughness: 1,
-          })
+          new THREE.TorusGeometry(4.5, 0.72, 10, 32),
+          this.toon('#edf8ff', { transparent: true, opacity: 0.36 })
         );
         fogRing.rotation.x = Math.PI / 2;
-        fogRing.position.y = 1.1;
+        fogRing.position.y = 1.15;
         group.add(fogRing);
         rig.fogRing = fogRing;
 
         rig.bossGroup = this.createBossCharacter(ep.accentHex, 'chai');
-        rig.bossGroup.position.set(-1.1, 0.24, -0.5);
+        rig.bossGroup.position.set(-1.1, 0.28, -0.5);
         group.add(rig.bossGroup);
       } else if (id === 'l0-context-window') {
-        // NORTH PLAZA: Meera's Black Box Spire + 24 Sliding Context Ring Segments
-        const spireBase = new THREE.Mesh(
-          new THREE.BoxGeometry(4.8, 1.4, 4.8),
-          new THREE.MeshStandardMaterial({ color: '#1b2722', metalness: 0.4, roughness: 0.4 })
-        );
-        spireBase.position.set(0, 0.8, -3.8);
+        // NORTH PLAZA: Meera's Violet Obsidian Citadel Spire + 8 Spinning Context Rings
+        const spireBase = new THREE.Mesh(new THREE.BoxGeometry(5.0, 1.5, 5.0), this.toon('#223247'));
+        spireBase.position.set(0, 0.85, -3.8);
         spireBase.castShadow = true;
+        this.addOutline(spireBase, 1.04);
         group.add(spireBase);
 
-        const monolith = new THREE.Mesh(
-          new THREE.BoxGeometry(3.2, 12.2, 3.2),
-          new THREE.MeshStandardMaterial({
-            color: '#17221d',
-            metalness: 0.65,
-            roughness: 0.22,
-          })
-        );
-        monolith.position.set(0, 7.2, -3.8);
+        const monolith = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.2, 12.6, 8), this.toon('#1b293d'));
+        monolith.position.set(0, 7.4, -3.8);
         monolith.castShadow = true;
+        this.addOutline(monolith, 1.045);
         group.add(monolith);
 
-        // 8 stacked glowing ring bands (visualizing 24 context slots in 3s)
         rig.contextRings = [];
         for (let r = 0; r < 8; r++) {
           const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(2.45, 0.12, 8, 24),
-            new THREE.MeshStandardMaterial({
-              color: '#8f5cd1',
-              emissive: '#6c3fa0',
-              emissiveIntensity: 0.55,
-              metalness: 0.5,
-              roughness: 0.25,
-            })
+            new THREE.TorusGeometry(2.55, 0.14, 8, 24),
+            this.toon('#a36eff', { emissive: '#7b47c7', emissiveIntensity: 0.95 })
           );
           ring.rotation.x = Math.PI / 2;
-          ring.position.set(0, 2.4 + r * 1.32, -3.8);
+          ring.position.set(0, 2.4 + r * 1.34, -3.8);
           group.add(ring);
           rig.contextRings.push(ring);
         }
 
         rig.bossGroup = this.createBossCharacter(ep.accentHex, 'visor');
-        rig.bossGroup.position.set(1.3, 0.24, 1.0);
+        rig.bossGroup.position.set(1.3, 0.28, 1.0);
         group.add(rig.bossGroup);
       }
 
@@ -1092,35 +1504,33 @@ export class TokenCityEngine {
   }
 
   private buildHorizonArchipelago() {
-    // Distant endless islands representing Levels 1–5 + Frontier Drops ∞
     HORIZON_ISLANDS.forEach((isl, idx) => {
       const g = new THREE.Group();
       g.position.set(isl.pos[0], -1.2, isl.pos[2]);
 
-      const rock = new THREE.Mesh(
-        new THREE.CylinderGeometry(6.5, 8.2, 2.8, 12),
-        new THREE.MeshStandardMaterial({ color: '#c4d4ce', roughness: 0.85, flatShading: true })
-      );
+      const rock = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 8.8, 3.0, 10), this.toon('#c7a068'));
       rock.position.y = 0.8;
       g.add(rock);
 
-      const towerH = 6.5 + idx * 1.9;
-      const tower = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, towerH, 3.4),
-        new THREE.MeshStandardMaterial({ color: '#d9e5e0', roughness: 0.6 })
-      );
-      tower.position.y = 2.2 + towerH / 2;
+      const grassCap = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 6.9, 0.5, 10), this.toon('#4eb553'));
+      grassCap.position.y = 2.4;
+      g.add(grassCap);
+
+      const towerH = 6.8 + idx * 2.0;
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.5, towerH, 8), this.toon('#fbf0d6'));
+      tower.position.y = 2.5 + towerH / 2;
+      this.addOutline(tower, 1.045);
       g.add(tower);
 
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(2.4, 2.2, 8), this.toon(isl.accent));
+      cap.position.y = 2.5 + towerH + 1.1;
+      g.add(cap);
+
       const beacon = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.9, 0),
-        new THREE.MeshStandardMaterial({
-          color: isl.accent,
-          emissive: isl.accent,
-          emissiveIntensity: 0.55,
-        })
+        new THREE.OctahedronGeometry(1.0, 0),
+        this.toon(isl.accent, { emissive: isl.accent, emissiveIntensity: 1.05 })
       );
-      beacon.position.y = 2.2 + towerH + 1.8;
+      beacon.position.y = 2.5 + towerH + 3.2;
       beacon.name = `horizonBeacon_${idx}`;
       g.add(beacon);
 
@@ -1128,166 +1538,193 @@ export class TokenCityEngine {
     });
   }
 
-  private buildAmbientDronesAndBuoys() {
-    // Autonomous delivery drones orbiting the skyline
-    for (let i = 0; i < 4; i++) {
-      const drone = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(0.85, 0.28, 0.6),
-        new THREE.MeshStandardMaterial({ color: '#f4f8f6', roughness: 0.35 })
-      );
-      const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(0.9, 0.1, 0.25),
-        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#b33d1e' : '#15663a' })
-      );
-      const pod = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 8, 8),
-        new THREE.MeshStandardMaterial({ color: '#45d48a', emissive: '#22b86d', emissiveIntensity: 0.8 })
-      );
-      pod.position.y = -0.2;
-      drone.add(body, stripe, pod);
-      this.cityGroup.add(drone);
-      this.drones.push({
-        mesh: drone,
-        radius: 14 + i * 3.8,
-        speed: 0.22 + i * 0.05,
-        height: 8.5 + i * 1.4,
-        phase: i * 1.57,
+  private buildCloudsSeagullsAndBuoys() {
+    // 1. Puffy Wind Waker stylized cel clouds drifting high over the Great Sea
+    const cloudMat = this.toon('#ffffff');
+    for (let i = 0; i < 10; i++) {
+      const cloud = new THREE.Group();
+      const puffs = [
+        [0, 0, 0, 2.4],
+        [2.0, -0.3, 0.2, 1.7],
+        [-2.0, -0.4, -0.2, 1.8],
+        [0.8, 0.8, -0.3, 1.6],
+      ];
+      puffs.forEach(([px, py, pz, r]) => {
+        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), cloudMat);
+        m.position.set(px, py, pz);
+        m.scale.y = 0.62;
+        cloud.add(m);
+      });
+      const ang = (i / 10) * Math.PI * 2;
+      const rad = 44 + (i % 3) * 18;
+      const y = 26 + (i % 4) * 4.5;
+      cloud.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+      this.cityGroup.add(cloud);
+      this.clouds.push({ mesh: cloud, speed: 0.025 + (i % 3) * 0.01, radius: rad, angle: ang, y });
+    }
+
+    // 2. Flapping white coastal seagulls circling the lighthouse & harbour
+    const gullMat = this.toon('#fffdf5');
+    const beakMat = this.toon('#f4b829');
+    for (let i = 0; i < 6; i++) {
+      const grp = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.72, 6), gullMat);
+      body.rotation.x = Math.PI / 2;
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 5), beakMat);
+      beak.rotation.x = Math.PI / 2;
+      beak.position.z = 0.42;
+
+      const wingGeo = new THREE.BoxGeometry(0.95, 0.06, 0.32);
+      wingGeo.translate(0.45, 0, 0);
+      const wingL = new THREE.Mesh(wingGeo, gullMat);
+      const wingRGeo = new THREE.BoxGeometry(0.95, 0.06, 0.32);
+      wingRGeo.translate(-0.45, 0, 0);
+      const wingR = new THREE.Mesh(wingRGeo, gullMat);
+
+      grp.add(body, beak, wingL, wingR);
+      this.cityGroup.add(grp);
+      this.gulls.push({
+        group: grp,
+        wingL,
+        wingR,
+        radius: 13 + i * 3.4,
+        speed: 0.36 + (i % 3) * 0.09,
+        height: 11.5 + (i % 3) * 2.4,
+        phase: i * 1.15,
       });
     }
 
-    // Harbour maritime buoys
+    // 3. Maritime red-and-cream buoys bobbing around the seawall
     for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2 + 0.35;
+      const ang = (i / 8) * Math.PI * 2 + 0.38;
       const r = 34.5;
       const buoy = new THREE.Group();
       const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.55, 0.85, 10),
-        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#b33d1e' : '#f4f8f6', roughness: 0.5 })
+        new THREE.CylinderGeometry(0.35, 0.6, 0.92, 10),
+        this.toon(i % 2 === 0 ? '#e2542b' : '#fff5dc')
       );
+      this.addOutline(base, 1.07);
       const light = new THREE.Mesh(
-        new THREE.SphereGeometry(0.14, 8, 8),
-        new THREE.MeshStandardMaterial({ color: '#ffd26b', emissive: '#f0a61f', emissiveIntensity: 0.9 })
+        new THREE.SphereGeometry(0.18, 8, 8),
+        this.toon('#ffe98a', { emissive: '#ffb81c', emissiveIntensity: 1.3 })
       );
-      light.position.y = 0.65;
+      light.position.y = 0.7;
       buoy.add(base, light);
-      buoy.position.set(Math.cos(ang) * r, -1.35, Math.sin(ang) * r);
+      buoy.position.set(Math.cos(ang) * r, -1.3, Math.sin(ang) * r);
       this.cityGroup.add(buoy);
-      this.buoys.push({ mesh: buoy, phase: i * 0.9 });
+      this.buoys.push({ mesh: buoy, phase: i * 0.95 });
     }
   }
 
-  // ---------- PLAYER SCOOTER & ARENA RUNNER ----------
+  // ---------- PLAYER WIND-SKIFF SCOOTER & ARENA RUNNER ----------
 
   private buildPlayerScooter() {
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.add(this.playerBody);
 
-    const chassisMat = new THREE.MeshStandardMaterial({
-      color: '#f7faf8',
-      roughness: 0.25,
-      metalness: 0.25,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: '#1f2e26',
-      roughness: 0.5,
-      metalness: 0.3,
-    });
-    this.playerJacketMat = new THREE.MeshStandardMaterial({
-      color: '#b33d1e',
-      roughness: 0.42,
-    });
+    const hullMat = this.toon('#fff5dc');
+    const woodMat = this.toon('#8c5328');
+    const trimMat = this.toon('#182a3d');
+    this.playerJacketMat = this.toon('#e2542b');
 
-    // Deck & scooter body
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 1.75), chassisMat);
-    deck.position.set(0, 0.42, 0);
+    // Stylized Wind-Skiff chassis
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.28, 1.85), woodMat);
+    deck.position.set(0, 0.44, 0);
     deck.castShadow = true;
+    this.addOutline(deck, 1.06);
     this.playerBody.add(deck);
 
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.92, 0.34), chassisMat);
-    nose.position.set(0, 0.92, 0.72);
-    nose.rotation.x = -0.18;
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.95, 0.38), hullMat);
+    nose.position.set(0, 0.92, 0.74);
+    nose.rotation.x = -0.2;
     nose.castShadow = true;
+    this.addOutline(nose, 1.06);
     this.playerBody.add(nose);
 
-    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.95, 8), trimMat);
+    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.02, 8), trimMat);
     handlebar.rotation.z = Math.PI / 2;
-    handlebar.position.set(0, 1.38, 0.64);
+    handlebar.position.set(0, 1.4, 0.65);
     this.playerBody.add(handlebar);
 
+    // Warm glowing brass prow lantern
     const headlamp = new THREE.Mesh(
-      new THREE.SphereGeometry(0.14, 10, 10),
-      new THREE.MeshStandardMaterial({ color: '#fff8db', emissive: '#ffcf6e', emissiveIntensity: 1.0 })
+      new THREE.SphereGeometry(0.17, 10, 10),
+      this.toon('#fff6be', { emissive: '#ffbe2b', emissiveIntensity: 1.4 })
     );
-    headlamp.position.set(0, 1.15, 0.92);
+    headlamp.position.set(0, 1.16, 0.96);
     this.playerBody.add(headlamp);
 
-    // Wheels
-    const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 14);
+    // Fluttering red-gold sail pennant flag at the tail
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.3, 6), trimMat);
+    pole.position.set(0, 1.15, -0.88);
+    this.playerBody.add(pole);
+
+    const pennant = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.75, 4), this.toon('#f4b829'));
+    pennant.rotation.x = -Math.PI / 2;
+    pennant.position.set(0, 1.62, -1.22);
+    this.playerBody.add(pennant);
+    this.playerPennant = pennant;
+
+    // Chunky cartoon wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.28, 12);
     wheelGeo.rotateZ(Math.PI / 2);
-    const wheelMat = new THREE.MeshStandardMaterial({ color: '#1b2621', roughness: 0.85 });
+    const wheelMat = this.toon('#1b2a3c');
     this.frontWheel = new THREE.Mesh(wheelGeo, wheelMat);
-    this.frontWheel.position.set(0, 0.32, 0.7);
+    this.frontWheel.position.set(0, 0.34, 0.72);
     this.frontWheel.castShadow = true;
     this.rearWheel = new THREE.Mesh(wheelGeo, wheelMat);
-    this.rearWheel.position.set(0, 0.32, -0.68);
+    this.rearWheel.position.set(0, 0.34, -0.68);
     this.rearWheel.castShadow = true;
     this.playerBody.add(this.frontWheel, this.rearWheel);
 
-    // Stylized Rider
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.72), trimMat);
-    seat.position.set(0, 0.65, -0.25);
+    // Adventurer Rider with Wind Waker Tunic & Cap
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.22, 0.74), trimMat);
+    seat.position.set(0, 0.68, -0.25);
     this.playerBody.add(seat);
 
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.88, 10), this.playerJacketMat);
-    torso.position.set(0, 1.22, -0.22);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 0.9, 10), this.playerJacketMat);
+    torso.position.set(0, 1.24, -0.22);
     torso.rotation.x = 0.14;
     torso.castShadow = true;
+    this.addOutline(torso, 1.07);
     this.playerBody.add(torso);
 
-    const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.33, 14, 14),
-      new THREE.MeshStandardMaterial({ color: '#f7faf8', roughness: 0.22, metalness: 0.15 })
-    );
-    helmet.position.set(0, 1.9, -0.14);
-    helmet.castShadow = true;
-    this.playerBody.add(helmet);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 14), this.toon('#f2c29b'));
+    head.position.set(0, 1.94, -0.14);
+    head.castShadow = true;
+    this.addOutline(head, 1.07);
+    this.playerBody.add(head);
 
-    const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.18, 0.24),
-      new THREE.MeshStandardMaterial({ color: '#1b2c25', metalness: 0.75, roughness: 0.15 })
-    );
-    visor.position.set(0, 1.92, 0.12);
-    this.playerBody.add(visor);
+    // Pointed adventure cap!
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.85, 8), this.playerJacketMat);
+    cap.position.set(0, 2.22, -0.38);
+    cap.rotation.x = -0.65;
+    this.addOutline(cap, 1.07);
+    this.playerBody.add(cap);
 
     this.cityGroup.add(this.playerGroup);
   }
 
   private buildArenaRunner() {
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.34, 0.68, 8, 12),
-      this.playerJacketMat
-    );
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.68, 8, 12), this.playerJacketMat);
     body.position.y = 0.78;
     body.castShadow = true;
+    this.addOutline(body, 1.07);
 
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.3, 14, 14),
-      new THREE.MeshStandardMaterial({ color: '#f7faf8', roughness: 0.25 })
-    );
-    head.position.y = 1.48;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 14), this.toon('#f2c29b'));
+    head.position.y = 1.5;
     head.castShadow = true;
+    this.addOutline(head, 1.07);
 
-    const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.15, 0.2),
-      new THREE.MeshStandardMaterial({ color: '#15241d', metalness: 0.7, roughness: 0.2 })
-    );
-    visor.position.set(0, 1.5, -0.18);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.75, 8), this.playerJacketMat);
+    cap.position.set(0, 1.74, 0.25);
+    cap.rotation.x = 0.6;
+    this.addOutline(cap, 1.07);
 
-    this.runnerGroup.add(body, head, visor);
+    this.runnerGroup.add(body, head, cap);
   }
 
-  // ---------- ARENA SETUP & LOGIC ----------
+  // ---------- ARENA SETUP & GAMEPLAY ----------
 
   private clearArenaObjects() {
     while (this.arenaGroup.children.length > 0) {
@@ -1306,59 +1743,49 @@ export class TokenCityEngine {
 
   private tryRunnerJump() {
     if (this.runnerOnGround) {
-      this.runnerVel.y = 9.4;
+      this.runnerVel.y = 9.5;
       this.runnerOnGround = false;
+      this.runnerSquashY = 1.26; // Stretch on takeoff!
       sfx.jump();
     }
   }
 
-  // ---- ARENA 1: ESCAPE THE GLITCH BRIDGE (TEMPERATURE & SAMPLING) ----
+  // ---- ARENA 1: ESCAPE THE GLITCH BRIDGE ----
   private setupBridgeArena() {
     this.bridgeTemp = 0.85;
     this.bridgeNextRowIdx = 0;
     this.bridgeCoins = 0;
-    this.bridgeCollapseTimer = 0;
     this.bridgeGoalZ = -72;
     this.arenaStatus = 'Cross 18 tiles! Keep Temperature near 0.7–1.0 to avoid Loop Walls & Chaos Gaps.';
     this.arenaStatusTone = 'neutral';
 
-    // Starting safety deck
     const startPad = new THREE.Mesh(
-      new THREE.BoxGeometry(8.6, 0.6, 5.5),
-      new THREE.MeshStandardMaterial({ color: '#e6eee9', roughness: 0.7 })
+      new THREE.BoxGeometry(8.8, 0.65, 5.5),
+      this.toon('#fbf0d6', { map: this.cobbleTex })
     );
-    startPad.position.set(0, -0.3, 1.5);
+    startPad.position.set(0, -0.32, 1.5);
     startPad.receiveShadow = true;
+    this.addOutline(startPad, 1.02);
     this.arenaGroup.add(startPad);
 
-    // Finish gate platform at z = -76
-    const goalPad = new THREE.Mesh(
-      new THREE.BoxGeometry(9.2, 0.6, 7),
-      new THREE.MeshStandardMaterial({ color: '#15663a', roughness: 0.5 })
-    );
-    goalPad.position.set(0, -0.3, -76);
+    const goalPad = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.65, 7), this.toon('#199a62'));
+    goalPad.position.set(0, -0.32, -76);
     goalPad.receiveShadow = true;
+    this.addOutline(goalPad, 1.02);
     this.arenaGroup.add(goalPad);
 
-    const archMat = new THREE.MeshStandardMaterial({
-      color: '#e5a324',
-      emissive: '#c48312',
-      emissiveIntensity: 0.35,
-      metalness: 0.5,
-      roughness: 0.3,
-    });
-    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.6, 5.5, 0.6), archMat);
-    postL.position.set(-3.4, 2.75, -75);
+    const archMat = this.toon('#f4b829', { emissive: '#e59d14', emissiveIntensity: 0.6 });
+    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 5.6, 0.65), archMat);
+    postL.position.set(-3.4, 2.8, -75);
+    this.addOutline(postL, 1.05);
     const postR = postL.clone();
     postR.position.x = 3.4;
-    const topBar = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.75, 0.7), archMat);
-    topBar.position.set(0, 5.5, -75);
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.8, 0.75), archMat);
+    topBar.position.set(0, 5.6, -75);
+    this.addOutline(topBar, 1.04);
     this.arenaGroup.add(postL, postR, topBar);
 
-    // Pre-spawn initial 6 rows
-    for (let i = 0; i < 6; i++) {
-      this.spawnBridgeRow();
-    }
+    for (let i = 0; i < 6; i++) this.spawnBridgeRow();
 
     this.runnerPos.set(0, 0, 1.5);
     this.camPos.set(0, 7.5, 11.5);
@@ -1376,89 +1803,68 @@ export class TokenCityEngine {
     let coin: THREE.Mesh | undefined;
 
     if (t < 0.32) {
-      // TOO COLD (Greedy Loop): repeats center lane with a red LOOP WALL blocking!
       safeLane = 0;
-      const tile = new THREE.Mesh(
-        new THREE.BoxGeometry(2.5, 0.5, 3.2),
-        new THREE.MeshStandardMaterial({ color: '#d7e3ee', roughness: 0.6 })
-      );
-      tile.position.set(0, -0.25, z);
+      const tile = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.52, 3.2), this.toon('#cbe5f7'));
+      tile.position.set(0, -0.26, z);
       tile.receiveShadow = true;
+      this.addOutline(tile, 1.03);
       this.arenaGroup.add(tile);
       tiles.push(tile);
 
-      // Side escape ledge so player isn't impossible-locked, but center has wall
       const sideX = idx % 2 === 0 ? -2.7 : 2.7;
-      const side = new THREE.Mesh(
-        new THREE.BoxGeometry(1.9, 0.5, 2.7),
-        new THREE.MeshStandardMaterial({ color: '#c4d4ce', roughness: 0.7 })
-      );
-      side.position.set(sideX, -0.25, z);
+      const side = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.52, 2.7), this.toon('#b0d3ea'));
+      side.position.set(sideX, -0.26, z);
+      this.addOutline(side, 1.03);
       this.arenaGroup.add(side);
       tiles.push(side);
 
       loopWall = new THREE.Mesh(
-        new THREE.BoxGeometry(2.3, 2.5, 0.55),
-        new THREE.MeshStandardMaterial({ color: '#b33d1e', emissive: '#8f250b', emissiveIntensity: 0.3 })
+        new THREE.BoxGeometry(2.3, 2.55, 0.55),
+        this.toon('#e2542b', { emissive: '#c93214', emissiveIntensity: 0.45 })
       );
-      loopWall.position.set(0, 1.25, z);
+      loopWall.position.set(0, 1.28, z);
       loopWall.castShadow = true;
+      this.addOutline(loopWall, 1.04);
       this.arenaGroup.add(loopWall);
     } else if (t > 1.42) {
-      // TOO HOT (Hallucination): tiny scattered erratic platform over the abyss
       safeLane = ((idx * 7 + 1) % 3) - 1;
-      const tile = new THREE.Mesh(
-        new THREE.BoxGeometry(1.85, 0.45, 2.35),
-        new THREE.MeshStandardMaterial({ color: '#f2b89b', roughness: 0.6 })
-      );
-      tile.position.set(safeLane * 3.1, -0.25, z);
+      const tile = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.48, 2.4), this.toon('#ffaa75'));
+      tile.position.set(safeLane * 3.1, -0.24, z);
       tile.receiveShadow = true;
+      this.addOutline(tile, 1.04);
       this.arenaGroup.add(tile);
       tiles.push(tile);
     } else {
-      // SWEET SPOT (0.32–1.42): smooth stepping stone + sibling lane + gold probability token
-      const lanes = [-1, 0, 1];
       safeLane = Math.round(Math.sin(idx * 0.72));
       const secondary = safeLane === 0 ? (idx % 2 === 0 ? 1 : -1) : 0;
       [safeLane, secondary].forEach((ln, li) => {
         const tile = new THREE.Mesh(
-          new THREE.BoxGeometry(2.55, 0.5, 3.35),
-          new THREE.MeshStandardMaterial({
-            color: li === 0 ? '#eef5f0' : '#dce7e1',
-            roughness: 0.65,
-          })
+          new THREE.BoxGeometry(2.6, 0.52, 3.35),
+          this.toon(li === 0 ? '#fbf0d6' : '#e6d8b5')
         );
-        tile.position.set(ln * 2.75, -0.25, z);
+        tile.position.set(ln * 2.75, -0.26, z);
         tile.receiveShadow = true;
+        this.addOutline(tile, 1.03);
         this.arenaGroup.add(tile);
         tiles.push(tile);
       });
 
-      if (lanes.includes(safeLane)) {
-        coin = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.4, 0),
-          new THREE.MeshStandardMaterial({
-            color: '#e5a324',
-            emissive: '#c9860e',
-            emissiveIntensity: 0.45,
-            metalness: 0.6,
-            roughness: 0.25,
-          })
-        );
-        coin.position.set(safeLane * 2.75, 1.05, z);
-        this.arenaGroup.add(coin);
-      }
+      coin = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.42, 0),
+        this.toon('#ffd24c', { emissive: '#ffaa14', emissiveIntensity: 1.05 })
+      );
+      coin.position.set(safeLane * 2.75, 1.08, z);
+      this.addOutline(coin, 1.08);
+      this.arenaGroup.add(coin);
     }
 
     this.bridgeRows.push({ z, index: idx, safeLane, tiles, loopWall, coin });
   }
 
   private updateBridgeArena(dt: number) {
-    // Temperature controls Q / E
     if (this.keys.has('KeyQ')) this.bridgeTemp = Math.max(0, this.bridgeTemp - dt * 0.9);
     if (this.keys.has('KeyE')) this.bridgeTemp = Math.min(2, this.bridgeTemp + dt * 0.9);
 
-    // Move runner
     let mx = 0;
     let mz = 0;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) mx -= 1;
@@ -1469,11 +1875,10 @@ export class TokenCityEngine {
     this.runnerPos.x = THREE.MathUtils.clamp(this.runnerPos.x + mx * 7.6 * dt, -4.6, 4.6);
     this.runnerPos.z += mz * 8.4 * dt;
 
-    // Gravity
+    const wasInAir = !this.runnerOnGround;
     this.runnerVel.y -= 24 * dt;
     this.runnerPos.y += this.runnerVel.y * dt;
 
-    // Check ground support
     let supported = false;
     if (this.runnerPos.z > -1.4 && this.runnerPos.z < 4.5 && Math.abs(this.runnerPos.x) < 4.4) {
       supported = true;
@@ -1493,18 +1898,22 @@ export class TokenCityEngine {
             break;
           }
         }
-        // Check loop wall collision
-        if (row.loopWall && Math.abs(this.runnerPos.z - row.z) < 0.75 && Math.abs(this.runnerPos.x) < 1.3 && this.runnerPos.y < 2.2) {
+        if (
+          row.loopWall &&
+          Math.abs(this.runnerPos.z - row.z) < 0.75 &&
+          Math.abs(this.runnerPos.x) < 1.3 &&
+          this.runnerPos.y < 2.2
+        ) {
           this.runnerPos.z = row.z + 0.85;
+          this.addTrauma(0.18);
           this.arenaStatus = 'LOOP WALL! Temp is too low — press E or raise the dial above 0.4!';
           this.arenaStatusTone = 'warn';
         }
-        // Coin pickup
-        if (row.coin && !row.collected && this.runnerPos.distanceTo(row.coin.position) < 1.35) {
+        if (row.coin && !row.collected && this.runnerPos.distanceTo(row.coin.position) < 1.38) {
           row.collected = true;
           row.coin.visible = false;
           this.bridgeCoins++;
-          this.spawnBurst(row.coin.position, '#e5a324', 10);
+          this.spawnBurst(row.coin.position, '#ffd24c', 12);
           sfx.good();
         }
       }
@@ -1514,19 +1923,20 @@ export class TokenCityEngine {
       this.runnerPos.y = 0;
       this.runnerVel.y = 0;
       this.runnerOnGround = true;
+      if (wasInAir) {
+        this.runnerSquashY = 0.74;
+        sfx.land();
+      }
     } else if (!supported) {
       this.runnerOnGround = false;
     }
 
-    // Dynamically generate ahead
     while (this.bridgeNextRowIdx < 18 && -3.8 - this.bridgeNextRowIdx * 3.9 > this.runnerPos.z - 22) {
       this.spawnBridgeRow();
     }
 
-    // Collapse rows behind player slowly
-    this.bridgeCollapseTimer += dt;
     for (const row of this.bridgeRows) {
-      if (row.coin && !row.collected) row.coin.rotation.y += dt * 3;
+      if (row.coin && !row.collected) row.coin.rotation.y += dt * 3.2;
       if (!row.falling && row.z > this.runnerPos.z + 9.5) {
         row.falling = true;
         row.fallVel = 0;
@@ -1540,7 +1950,6 @@ export class TokenCityEngine {
       }
     }
 
-    // Dynamic feedback banner
     if (this.bridgeTemp < 0.32) {
       this.arenaStatus = 'Temp too COLD (greedy) — Loop Walls spawning! Raise dial (E).';
       this.arenaStatusTone = 'warn';
@@ -1552,11 +1961,12 @@ export class TokenCityEngine {
       this.arenaStatusTone = 'good';
     }
 
-    // Fell into abyss -> respawn on nearest solid row
     if (this.runnerPos.y < -6.5) {
       this.arenaMistakes++;
+      this.addTrauma(0.35);
       sfx.warn();
-      const safeRow = this.bridgeRows.find((r) => !r.falling && r.z >= this.runnerPos.z - 2) || this.bridgeRows[0];
+      const safeRow =
+        this.bridgeRows.find((r) => !r.falling && r.z >= this.runnerPos.z - 2) || this.bridgeRows[0];
       if (safeRow && safeRow.tiles[0]) {
         this.runnerPos.set(safeRow.tiles[0].position.x, 1.5, safeRow.z);
       } else {
@@ -1567,17 +1977,22 @@ export class TokenCityEngine {
       this.arenaStatusTone = 'warn';
     }
 
-    // Victory check
     if (this.runnerPos.z <= this.bridgeGoalZ) {
       this.finishArena(this.bridgeCoins * 120);
     }
 
-    this.runnerGroup.position.copy(this.runnerPos);
-    this.camPos.lerp(new THREE.Vector3(this.runnerPos.x * 0.45, 7.2, this.runnerPos.z + 10.5), 1 - Math.exp(-7 * dt));
-    this.camLook.lerp(new THREE.Vector3(this.runnerPos.x * 0.3, 1.0, this.runnerPos.z - 7), 1 - Math.exp(-8 * dt));
+    this.applyRunnerTransform(dt);
+    this.camPos.lerp(
+      new THREE.Vector3(this.runnerPos.x * 0.45, 7.2, this.runnerPos.z + 10.5),
+      1 - Math.exp(-7 * dt)
+    );
+    this.camLook.lerp(
+      new THREE.Vector3(this.runnerPos.x * 0.3, 1.0, this.runnerPos.z - 7),
+      1 - Math.exp(-8 * dt)
+    );
   }
 
-  // ---- ARENA 2: RAID AT THE BOX FACTORY (TOKENS & BPE) ----
+  // ---- ARENA 2: RAID AT THE BOX FACTORY ----
   private setupFactoryArena() {
     this.factoryCrates = [];
     this.factoryShrunk = 0;
@@ -1589,37 +2004,28 @@ export class TokenCityEngine {
     this.arenaStatus = 'Phase 1: Blast 5 giant 42B crates with your BPE Shrink Ray [F or Click]! Jump lasers [Space].';
     this.arenaStatusTone = 'neutral';
 
-    // Factory floor
     const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(16, 0.5, 22),
-      new THREE.MeshStandardMaterial({ color: '#e3ece6', roughness: 0.72 })
+      new THREE.BoxGeometry(16, 0.55, 22),
+      this.toon('#fbf0d6', { map: this.cobbleTex })
     );
-    floor.position.set(0, -0.25, -2);
+    floor.position.set(0, -0.28, -2);
     floor.receiveShadow = true;
+    this.addOutline(floor, 1.015);
     this.arenaGroup.add(floor);
 
-    // Conveyor belt center strip
-    const belt = new THREE.Mesh(
-      new THREE.BoxGeometry(9.6, 0.12, 20),
-      new THREE.MeshStandardMaterial({ color: '#33443c', roughness: 0.78 })
-    );
-    belt.position.set(0, 0.04, -2);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.14, 20), this.toon('#283c4f'));
+    belt.position.set(0, 0.05, -2);
     belt.receiveShadow = true;
     this.arenaGroup.add(belt);
 
-    // Sweeping red customs laser
     const laserMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.1, 0.1, 14.5, 10),
-      new THREE.MeshStandardMaterial({
-        color: '#e03a1e',
-        emissive: '#e03a1e',
-        emissiveIntensity: 0.9,
-      })
+      new THREE.CylinderGeometry(0.11, 0.11, 14.5, 10),
+      this.toon('#ff4c2e', { emissive: '#ff3614', emissiveIntensity: 1.4 })
     );
     laserMesh.rotation.z = Math.PI / 2;
     laserMesh.position.set(0, 0.55, -8);
     this.arenaGroup.add(laserMesh);
-    this.factoryLasers.push({ mesh: laserMesh, z: -8, speed: 5.5, dir: 1 });
+    this.factoryLasers.push({ mesh: laserMesh, z: -8, speed: 5.4, dir: 1 });
 
     this.runnerPos.set(0, 0, 6.2);
     this.camPos.set(0, 10.5, 16);
@@ -1628,12 +2034,10 @@ export class TokenCityEngine {
 
   private spawnFactoryCrate() {
     const laneX = (Math.floor(Math.random() * 3) - 1) * 3.0;
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(2.15, 2.0, 2.15),
-      new THREE.MeshStandardMaterial({ color: '#c94c29', roughness: 0.5 })
-    );
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.15, 2.0, 2.15), this.toon('#e2542b'));
     mesh.position.set(laneX, 1.05, -11.2);
     mesh.castShadow = true;
+    this.addOutline(mesh, 1.05);
     this.arenaGroup.add(mesh);
     this.factoryCrates.push({ mesh, shrunk: false, laneX, z: -11.2, speed: 4.1 });
   }
@@ -1647,68 +2051,50 @@ export class TokenCityEngine {
     const g = new THREE.Group();
     g.position.set(0, 0, -6.5);
 
-    // 3 armored token boxes: [str] [aw] [berry]
-    const strBox = new THREE.Mesh(
-      new THREE.BoxGeometry(1.8, 2.1, 1.8),
-      new THREE.MeshStandardMaterial({ color: '#455b50', roughness: 0.55 })
-    );
-    strBox.position.set(-2.3, 1.2, 0);
-    const awBox = strBox.clone();
-    awBox.position.set(2.3, 1.2, 0);
+    const strBox = new THREE.Mesh(new THREE.BoxGeometry(1.85, 2.15, 1.85), this.toon('#2f485e'));
+    strBox.position.set(-2.35, 1.2, 0);
+    this.addOutline(strBox, 1.05);
+    const awBox = new THREE.Mesh(new THREE.BoxGeometry(1.85, 2.15, 1.85), this.toon('#2f485e'));
+    awBox.position.set(2.35, 1.2, 0);
+    this.addOutline(awBox, 1.05);
 
     const berryBox = new THREE.Mesh(
-      new THREE.BoxGeometry(2.35, 2.5, 2.2),
-      new THREE.MeshStandardMaterial({
-        color: '#c4314b',
-        emissive: '#8f192d',
-        emissiveIntensity: 0.35,
-        roughness: 0.35,
-      })
+      new THREE.BoxGeometry(2.4, 2.55, 2.25),
+      this.toon('#d93052', { emissive: '#b51b3b', emissiveIntensity: 0.6 })
     );
     berryBox.position.set(0, 1.4, 0.25);
     berryBox.name = 'berryShield';
     berryBox.castShadow = true;
+    this.addOutline(berryBox, 1.05);
     g.add(strBox, awBox, berryBox);
 
-    // 3 hidden golden 'r' cores inside [berry]
     this.bossCores = [];
     for (let i = 0; i < 3; i++) {
       const core = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.55, 0),
-        new THREE.MeshStandardMaterial({
-          color: '#e5a324',
-          emissive: '#d18a0c',
-          emissiveIntensity: 0.65,
-          metalness: 0.55,
-          roughness: 0.2,
-        })
+        new THREE.OctahedronGeometry(0.58, 0),
+        this.toon('#ffd24c', { emissive: '#ffa600', emissiveIntensity: 1.2 })
       );
       core.visible = false;
-      core.position.set((i - 1) * 2.1, 1.6, 0.5);
+      core.position.set((i - 1) * 2.15, 1.65, 0.5);
+      this.addOutline(core, 1.08);
       g.add(core);
       this.bossCores.push({ mesh: core, hit: false, offsetAngle: (i / 3) * Math.PI * 2 });
     }
 
     this.bossMechGroup = g;
     this.arenaGroup.add(g);
-    this.spawnBurst(new THREE.Vector3(0, 2, -6.5), '#c4314b', 22);
+    this.spawnBurst(new THREE.Vector3(0, 2, -6.5), '#d93052', 26);
+    this.addTrauma(0.35);
     sfx.warn();
   }
 
   private fireShrinkRay() {
     sfx.laser();
     const beamStart = this.runnerPos.clone().add(new THREE.Vector3(0, 1.1, -0.5));
-    const beamEnd = beamStart.clone().add(new THREE.Vector3(0, 0, -15));
-
-    // Visual emerald BPE ray
     const beamLen = 14;
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.12, beamLen, 8),
-      new THREE.MeshStandardMaterial({
-        color: '#22b86d',
-        emissive: '#159957',
-        emissiveIntensity: 1.0,
-      })
+      new THREE.CylinderGeometry(0.14, 0.14, beamLen, 8),
+      this.toon('#2ef08e', { emissive: '#14cf70', emissiveIntensity: 1.4 })
     );
     beam.rotation.x = Math.PI / 2;
     beam.position.set(beamStart.x, beamStart.y, beamStart.z - beamLen / 2);
@@ -1716,11 +2102,14 @@ export class TokenCityEngine {
     this.laserBeams.push({ mesh: beam, life: 0.14 });
 
     if (this.factoryPhase === 'crates') {
-      // Find closest unshrunk crate aligned horizontally
       let hit: FactoryCrate | null = null;
       let bestZ = -999;
       for (const c of this.factoryCrates) {
-        if (!c.shrunk && Math.abs(c.mesh.position.x - this.runnerPos.x) < 1.85 && c.mesh.position.z < this.runnerPos.z) {
+        if (
+          !c.shrunk &&
+          Math.abs(c.mesh.position.x - this.runnerPos.x) < 1.9 &&
+          c.mesh.position.z < this.runnerPos.z
+        ) {
           if (c.mesh.position.z > bestZ) {
             bestZ = c.mesh.position.z;
             hit = c;
@@ -1729,11 +2118,13 @@ export class TokenCityEngine {
       }
       if (hit) {
         hit.shrunk = true;
-        hit.mesh.scale.set(0.48, 0.48, 0.48);
+        hit.mesh.scale.set(0.46, 0.46, 0.46);
         hit.mesh.position.y = 0.52;
-        (hit.mesh.material as THREE.MeshStandardMaterial).color.set('#15663a');
+        (hit.mesh.material as THREE.MeshToonMaterial).color.set('#199a62');
         this.factoryShrunk++;
-        this.spawnBurst(hit.mesh.position, '#22b86d', 14);
+        this.spawnBurst(hit.mesh.position, '#2ef08e', 16);
+        this.addTrauma(0.18);
+        this.triggerHitStop(0.032);
         sfx.good();
         this.arenaStatus = `BPE Merged 42B → 14T! (${this.factoryShrunk} / 5 crates compressed)`;
         this.arenaStatusTone = 'good';
@@ -1746,12 +2137,14 @@ export class TokenCityEngine {
     } else if (this.bossMechGroup) {
       const bossX = this.bossMechGroup.position.x;
       if (!this.bossShieldBroken) {
-        if (Math.abs(this.runnerPos.x - bossX) < 2.2) {
+        if (Math.abs(this.runnerPos.x - bossX) < 2.25) {
           this.bossShieldBroken = true;
           const shield = this.bossMechGroup.getObjectByName('berryShield');
           if (shield) shield.visible = false;
           this.bossCores.forEach((c) => (c.mesh.visible = true));
-          this.spawnBurst(new THREE.Vector3(bossX, 1.5, -6.2), '#c4314b', 28);
+          this.spawnBurst(new THREE.Vector3(bossX, 1.5, -6.2), '#d93052', 32);
+          this.addTrauma(0.42);
+          this.triggerHitStop(0.055);
           sfx.good();
           this.arenaStatus = 'CRACKED [berry #15717]! Now shoot all 3 hidden “r” cores!';
           this.arenaStatusTone = 'good';
@@ -1761,23 +2154,25 @@ export class TokenCityEngine {
           if (core.hit) continue;
           const worldCore = new THREE.Vector3();
           core.mesh.getWorldPosition(worldCore);
-          if (Math.abs(worldCore.x - this.runnerPos.x) < 1.55) {
+          if (Math.abs(worldCore.x - this.runnerPos.x) < 1.6) {
             core.hit = true;
             core.mesh.visible = false;
-            this.spawnBurst(worldCore, '#e5a324', 18);
+            this.spawnBurst(worldCore, '#ffd24c', 22);
+            this.addTrauma(0.28);
+            this.triggerHitStop(0.042);
             sfx.good();
             const remaining = this.bossCores.filter((c) => !c.hit).length;
-            this.arenaStatus = remaining > 0 ? `Hit an “r” core! ${remaining} left inside “strawberry”!` : 'ALL 3 “r” CORES FOUND!';
+            this.arenaStatus =
+              remaining > 0
+                ? `Hit an “r” core! ${remaining} left inside “strawberry”!`
+                : 'ALL 3 “r” CORES FOUND!';
             this.arenaStatusTone = 'good';
-            if (remaining === 0) {
-              this.finishArena(500);
-            }
+            if (remaining === 0) this.finishArena(500);
             break;
           }
         }
       }
     }
-    void beamEnd;
   }
 
   private updateFactoryArena(dt: number) {
@@ -1791,17 +2186,21 @@ export class TokenCityEngine {
     this.runnerPos.x = THREE.MathUtils.clamp(this.runnerPos.x + mx * 8.4 * dt, -6.2, 6.2);
     this.runnerPos.z = THREE.MathUtils.clamp(this.runnerPos.z + mz * 7.6 * dt, -1.5, 7.8);
 
+    const wasInAir = !this.runnerOnGround;
     this.runnerVel.y -= 24 * dt;
     this.runnerPos.y += this.runnerVel.y * dt;
     if (this.runnerPos.y <= 0) {
       this.runnerPos.y = 0;
       this.runnerVel.y = 0;
       this.runnerOnGround = true;
+      if (wasInAir) {
+        this.runnerSquashY = 0.74;
+        sfx.land();
+      }
     }
 
     if (this.factoryHitCooldown > 0) this.factoryHitCooldown -= dt;
 
-    // Update sweeping laser
     for (const l of this.factoryLasers) {
       l.z += l.dir * l.speed * dt;
       if (l.z > 7.5) l.dir = -1;
@@ -1814,13 +2213,13 @@ export class TokenCityEngine {
       ) {
         this.arenaMistakes++;
         this.factoryHitCooldown = 1.1;
+        this.addTrauma(0.35);
         sfx.warn();
         this.arenaStatus = 'Zapped by customs scanner! Press Space to jump over red beams.';
         this.arenaStatusTone = 'warn';
       }
     }
 
-    // Update beams
     for (let i = this.laserBeams.length - 1; i >= 0; i--) {
       this.laserBeams[i].life -= dt;
       if (this.laserBeams[i].life <= 0) {
@@ -1842,6 +2241,7 @@ export class TokenCityEngine {
         if (c.z > 8.8) {
           if (!c.shrunk) {
             this.arenaMistakes++;
+            this.addTrauma(0.25);
             sfx.warn();
             this.arenaStatus = 'A bloated 42B crate slipped past! Align with it and press F!';
             this.arenaStatusTone = 'warn';
@@ -1855,17 +2255,17 @@ export class TokenCityEngine {
       this.bossCores.forEach((c) => {
         if (!c.hit && c.mesh.visible) {
           c.mesh.rotation.y += dt * 3.2;
-          c.mesh.position.y = 1.55 + Math.sin(this.arenaTime * 4 + c.offsetAngle) * 0.35;
+          c.mesh.position.y = 1.6 + Math.sin(this.arenaTime * 4 + c.offsetAngle) * 0.35;
         }
       });
     }
 
-    this.runnerGroup.position.copy(this.runnerPos);
+    this.applyRunnerTransform(dt);
     this.camPos.lerp(new THREE.Vector3(this.runnerPos.x * 0.25, 10.2, 15.6), 1 - Math.exp(-6 * dt));
     this.camLook.lerp(new THREE.Vector3(0, 1.2, -2.5), 1 - Math.exp(-6 * dt));
   }
 
-  // ---- ARENA 3: SKYWAY THROUGH THE FOG (EMBEDDINGS & COSINE SIMILARITY) ----
+  // ---- ARENA 3: SKYWAY THROUGH THE FOG ----
   private setupSkywayArena() {
     this.skyRows = [];
     this.skyCurrentRow = 0;
@@ -1873,13 +2273,13 @@ export class TokenCityEngine {
     this.arenaStatus = 'Leap onto the true Meaning Island! Watch Kabir’s Radar above.';
     this.arenaStatusTone = 'neutral';
 
-    // Starting island
     const startIsl = new THREE.Mesh(
       new THREE.CylinderGeometry(3.2, 2.4, 1.2, 8),
-      new THREE.MeshStandardMaterial({ color: '#e6eee9', roughness: 0.7 })
+      this.toon('#fbf0d6', { map: this.cobbleTex })
     );
     startIsl.position.set(0, -0.6, 5.5);
     startIsl.receiveShadow = true;
+    this.addOutline(startIsl, 1.03);
     this.arenaGroup.add(startIsl);
 
     const rounds = [
@@ -1935,16 +2335,13 @@ export class TokenCityEngine {
       const platforms = r.options.map((opt, oi) => {
         const x = (oi - 1) * 4.4;
         const mesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.75, 1.25, 1.0, 7),
-          new THREE.MeshStandardMaterial({
-            color: opt.trap ? '#edd4cc' : '#dcebe4',
-            roughness: 0.65,
-            flatShading: true,
-          })
+          new THREE.CylinderGeometry(1.8, 1.3, 1.05, 7),
+          this.toon(opt.trap ? '#f7c5b2' : '#d8f2fc')
         );
-        mesh.position.set(x, -0.5, z);
+        mesh.position.set(x, -0.52, z);
         mesh.receiveShadow = true;
         mesh.castShadow = true;
+        this.addOutline(mesh, 1.04);
         this.arenaGroup.add(mesh);
         return { mesh, x, z, correct: opt.correct, trap: opt.trap, broken: false, fallVel: 0 };
       });
@@ -1958,12 +2355,9 @@ export class TokenCityEngine {
       });
     });
 
-    // Finish sanctuary island
-    const finishIsl = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.4, 2.5, 1.2, 8),
-      new THREE.MeshStandardMaterial({ color: '#15663a', roughness: 0.5 })
-    );
-    finishIsl.position.set(0, -0.6, -34.5);
+    const finishIsl = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 2.6, 1.25, 8), this.toon('#199a62'));
+    finishIsl.position.set(0, -0.62, -34.5);
+    this.addOutline(finishIsl, 1.03);
     this.arenaGroup.add(finishIsl);
 
     this.runnerPos.set(0, 0, 5.5);
@@ -1982,14 +2376,13 @@ export class TokenCityEngine {
     this.runnerPos.x = THREE.MathUtils.clamp(this.runnerPos.x + mx * 7.8 * dt, -7, 7);
     this.runnerPos.z += mz * 8.2 * dt;
 
+    const wasInAir = !this.runnerOnGround;
     this.runnerVel.y -= 22 * dt;
     this.runnerPos.y += this.runnerVel.y * dt;
 
     let supported = false;
-    // Start island
     if (Math.hypot(this.runnerPos.x, this.runnerPos.z - 5.5) < 3.25) supported = true;
-    // Finish island
-    if (Math.hypot(this.runnerPos.x, this.runnerPos.z + 34.5) < 3.5) {
+    if (Math.hypot(this.runnerPos.x, this.runnerPos.z + 34.5) < 3.55) {
       supported = true;
       if (this.skyCurrentRow >= 5 && this.runnerPos.y <= 0.3) {
         this.finishArena(450);
@@ -2004,31 +2397,31 @@ export class TokenCityEngine {
           p.mesh.rotation.z += dt * 1.4;
           continue;
         }
-        // Subtle hover bob
-        p.mesh.position.y = -0.5 + Math.sin(this.arenaTime * 2.2 + p.x) * 0.08;
+        p.mesh.position.y = -0.52 + Math.sin(this.arenaTime * 2.2 + p.x) * 0.08;
 
         const d = Math.hypot(this.runnerPos.x - p.x, this.runnerPos.z - p.z);
-        if (d < 1.95 && this.runnerPos.y <= 0.25 && this.runnerPos.y >= -0.8) {
+        if (d < 1.98 && this.runnerPos.y <= 0.25 && this.runnerPos.y >= -0.8) {
           if (p.correct) {
             supported = true;
             if (!row.cleared) {
               row.cleared = true;
               this.skyCurrentRow = Math.max(this.skyCurrentRow, row.rowIdx + 1);
               this.skySafePos.set(p.x, 0.2, p.z);
-              (p.mesh.material as THREE.MeshStandardMaterial).color.set('#1f8a52');
-              this.spawnBurst(new THREE.Vector3(p.x, 0.6, p.z), '#e5a324', 18);
+              (p.mesh.material as THREE.MeshToonMaterial).color.set('#199a62');
+              this.spawnBurst(new THREE.Vector3(p.x, 0.6, p.z), '#ffd24c', 18);
+              this.addTrauma(0.14);
               sfx.good();
               this.arenaStatus =
                 this.skyCurrentRow < 5
                   ? `Lock-on! Cosine verified (${this.skyCurrentRow} / 5). Jump to the next island!`
-                  : 'All 5 Meaning Matches verified! Leap onto the Emerald Finish Island!';
+                  : 'All 5 Meaning Matches verified! Leap onto the Emerald Sanctuary!';
               this.arenaStatusTone = 'good';
             }
           } else {
-            // Shatter wrong / trap island!
             p.broken = true;
             this.arenaMistakes++;
-            this.spawnBurst(new THREE.Vector3(p.x, 0.2, p.z), '#b33d1e', 16);
+            this.spawnBurst(new THREE.Vector3(p.x, 0.2, p.z), '#e2542b', 18);
+            this.addTrauma(0.35);
             sfx.warn();
             this.arenaStatus = p.trap
               ? 'ANTONYM TRAP! High cosine score tricked you — read the Reranked choice!'
@@ -2043,23 +2436,34 @@ export class TokenCityEngine {
       this.runnerPos.y = 0;
       this.runnerVel.y = 0;
       this.runnerOnGround = true;
+      if (wasInAir) {
+        this.runnerSquashY = 0.74;
+        sfx.land();
+      }
     } else if (!supported) {
       this.runnerOnGround = false;
     }
 
     if (this.runnerPos.y < -6.5) {
       this.arenaMistakes++;
+      this.addTrauma(0.32);
       sfx.warn();
       this.runnerPos.copy(this.skySafePos).add(new THREE.Vector3(0, 1.2, 0));
       this.runnerVel.set(0, 0, 0);
     }
 
-    this.runnerGroup.position.copy(this.runnerPos);
-    this.camPos.lerp(new THREE.Vector3(this.runnerPos.x * 0.4, 8.2, this.runnerPos.z + 10.2), 1 - Math.exp(-6 * dt));
-    this.camLook.lerp(new THREE.Vector3(this.runnerPos.x * 0.3, 0.5, this.runnerPos.z - 6), 1 - Math.exp(-7 * dt));
+    this.applyRunnerTransform(dt);
+    this.camPos.lerp(
+      new THREE.Vector3(this.runnerPos.x * 0.4, 8.2, this.runnerPos.z + 10.2),
+      1 - Math.exp(-6 * dt)
+    );
+    this.camLook.lerp(
+      new THREE.Vector3(this.runnerPos.x * 0.3, 0.5, this.runnerPos.z - 6),
+      1 - Math.exp(-7 * dt)
+    );
   }
 
-  // ---- ARENA 4: THE VANISHING FLOOR (CONTEXT WINDOW & KV CACHE) ----
+  // ---- ARENA 4: THE VANISHING FLOOR ----
   private setupVanishArena() {
     this.vanishTiles = [];
     this.vanishHasKey = false;
@@ -2070,15 +2474,10 @@ export class TokenCityEngine {
     this.arenaStatus = 'Run through Key Gate 7492, stomp blue KV-Cache Save Pads, and beat the vanishing floor!';
     this.arenaStatusTone = 'neutral';
 
-    // Key Gate 7492 at z = -3
     const gate = new THREE.Group();
-    const gateMat = new THREE.MeshStandardMaterial({
-      color: '#e5a324',
-      emissive: '#c9860e',
-      emissiveIntensity: 0.65,
-    });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.16, 10, 28), gateMat);
-    ring.position.set(0, 1.75, -3);
+    const gateMat = this.toon('#ffd24c', { emissive: '#ffaa14', emissiveIntensity: 1.25 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.8, 0.18, 10, 28), gateMat);
+    ring.position.set(0, 1.8, -3);
     gate.add(ring);
     this.vanishKeyGate = gate;
     this.arenaGroup.add(gate);
@@ -2092,52 +2491,34 @@ export class TokenCityEngine {
       const isSavePad = savePadIndices.has(i);
       const inMiddle = i >= middleHazeStart && i <= middleHazeEnd;
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(5.6, 0.55, 2.85),
-        new THREE.MeshStandardMaterial({
-          color: isSavePad ? '#2272a8' : inMiddle ? '#d8d4e6' : '#e6eee9',
-          emissive: isSavePad ? '#145887' : '#000000',
-          emissiveIntensity: isSavePad ? 0.45 : 0,
-          roughness: 0.65,
+        new THREE.BoxGeometry(5.6, 0.56, 2.85),
+        this.toon(isSavePad ? '#1a8cd8' : inMiddle ? '#d8caf7' : '#fbf0d6', {
+          emissive: isSavePad ? '#1274b8' : '#000000',
+          emissiveIntensity: isSavePad ? 0.65 : 0,
         })
       );
       mesh.position.set(0, -0.28, z);
       mesh.receiveShadow = true;
+      this.addOutline(mesh, 1.02);
       this.arenaGroup.add(mesh);
       this.vanishTiles.push({ mesh, idx: i, z, falling: false, fallVel: 0, isSavePad, used: false });
     }
 
-    // Translucent "Lost in the Middle" haze veil
     const haze = new THREE.Mesh(
-      new THREE.BoxGeometry(7.2, 4.2, 20),
-      new THREE.MeshStandardMaterial({
-        color: '#b7a9cf',
-        transparent: true,
-        opacity: 0.22,
-        depthWrite: false,
-      })
+      new THREE.BoxGeometry(7.4, 4.4, 20),
+      this.toon('#a787e8', { transparent: true, opacity: 0.24, depthWrite: false })
     );
-    haze.position.set(0, 2.0, 1.5 - 13.5 * 3.1);
+    haze.position.set(0, 2.1, 1.5 - 13.5 * 3.1);
     this.arenaGroup.add(haze);
 
-    // Black Box Tower Elevator at the finish
-    const elevator = new THREE.Mesh(
-      new THREE.BoxGeometry(6.8, 7.5, 4.5),
-      new THREE.MeshStandardMaterial({
-        color: '#17221d',
-        metalness: 0.55,
-        roughness: 0.25,
-      })
-    );
-    elevator.position.set(0, 3.4, 1.5 - 28.5 * 3.1);
+    const elevator = new THREE.Mesh(new THREE.BoxGeometry(7.0, 7.8, 4.6), this.toon('#1b2a3d'));
+    elevator.position.set(0, 3.6, 1.5 - 28.5 * 3.1);
+    this.addOutline(elevator, 1.03);
     const door = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 4.2, 0.2),
-      new THREE.MeshStandardMaterial({
-        color: '#22b86d',
-        emissive: '#158f51',
-        emissiveIntensity: 0.6,
-      })
+      new THREE.BoxGeometry(3.2, 4.3, 0.24),
+      this.toon('#2ef08e', { emissive: '#14cf70', emissiveIntensity: 1.05 })
     );
-    door.position.set(0, 2.1, 1.5 - 27.5 * 3.1);
+    door.position.set(0, 2.15, 1.5 - 27.5 * 3.1);
     this.arenaGroup.add(elevator, door);
 
     this.runnerPos.set(0, 0, 1.5);
@@ -2159,23 +2540,22 @@ export class TokenCityEngine {
     this.runnerPos.x = THREE.MathUtils.clamp(this.runnerPos.x + mx * 7.2 * dt, -2.5, 2.5);
     this.runnerPos.z += mz * 9.8 * speedMult * dt;
 
+    const wasInAir = !this.runnerOnGround;
     this.runnerVel.y -= 24 * dt;
     this.runnerPos.y += this.runnerVel.y * dt;
 
-    // Pick up Key Code 7492
     if (!this.vanishHasKey && this.runnerPos.z < -2.3) {
       this.vanishHasKey = true;
       if (this.vanishKeyGate) this.vanishKeyGate.visible = false;
-      this.spawnBurst(new THREE.Vector3(0, 1.5, -3), '#e5a324', 22);
+      this.spawnBurst(new THREE.Vector3(0, 1.6, -3), '#ffd24c', 26);
+      this.addTrauma(0.22);
       sfx.good();
       this.arenaStatus = 'LOCKED CODE 7492! Sprint — the 24-step floor is dropping behind you!';
       this.arenaStatusTone = 'good';
     }
 
-    // Drop floor tiles progressively from the back (simulating sliding window eviction!)
     this.vanishDropTimer += dt;
-    const dropInterval = 0.42;
-    if (this.vanishDropTimer >= dropInterval && this.vanishDropIndex < 25) {
+    if (this.vanishDropTimer >= 0.42 && this.vanishDropIndex < 25) {
       this.vanishDropTimer = 0;
       this.vanishDropIndex++;
       const t = this.vanishTiles[this.vanishDropIndex];
@@ -2196,8 +2576,9 @@ export class TokenCityEngine {
           t.used = true;
           this.vanishPadsHit++;
           this.vanishBoostTimer = 2.0;
-          (t.mesh.material as THREE.MeshStandardMaterial).color.set('#1f9d58');
-          this.spawnBurst(new THREE.Vector3(0, 0.6, t.z), '#3bb2f6', 18);
+          (t.mesh.material as THREE.MeshToonMaterial).color.set('#199a62');
+          this.spawnBurst(new THREE.Vector3(0, 0.6, t.z), '#4ad3ff', 22);
+          this.addTrauma(0.18);
           sfx.good();
           this.arenaStatus = `KV-CACHE PAD HIT (${this.vanishPadsHit}/3)! Prefix cached — 81% cheaper + Speed Boost!`;
           this.arenaStatusTone = 'good';
@@ -2209,38 +2590,54 @@ export class TokenCityEngine {
       this.runnerPos.y = 0;
       this.runnerVel.y = 0;
       this.runnerOnGround = true;
+      if (wasInAir) {
+        this.runnerSquashY = 0.74;
+        sfx.land();
+      }
     } else if (!supported) {
       this.runnerOnGround = false;
     }
 
-    // Fell off the vanished floor
     if (this.runnerPos.y < -6.5) {
       this.arenaMistakes++;
+      this.addTrauma(0.35);
       sfx.warn();
       const safeTile = this.vanishTiles.find((t) => !t.falling);
-      if (safeTile) {
-        this.runnerPos.set(0, 1.2, safeTile.z - 2.5);
-      }
+      if (safeTile) this.runnerPos.set(0, 1.2, safeTile.z - 2.5);
       this.runnerVel.set(0, 0, 0);
       this.arenaStatus = 'Evicted off the context tray! Sprint forward fast!';
       this.arenaStatusTone = 'warn';
     }
 
-    // Reach Tower Elevator!
     if (this.runnerPos.z <= 1.5 - 26.8 * 3.1) {
       this.finishArena(this.vanishPadsHit * 180 + (this.vanishHasKey ? 200 : 0));
     }
 
+    this.applyRunnerTransform(dt);
+    this.camPos.lerp(
+      new THREE.Vector3(this.runnerPos.x * 0.3, 6.8, this.runnerPos.z + 10.2),
+      1 - Math.exp(-7 * dt)
+    );
+    this.camLook.lerp(
+      new THREE.Vector3(0, 1.2, this.runnerPos.z - 8),
+      1 - Math.exp(-8 * dt)
+    );
+  }
+
+  private applyRunnerTransform(dt: number) {
+    this.runnerSquashY = THREE.MathUtils.lerp(this.runnerSquashY, 1, 1 - Math.exp(-14 * dt));
+    const xz = 1 / Math.sqrt(Math.max(0.5, this.runnerSquashY));
     this.runnerGroup.position.copy(this.runnerPos);
-    this.camPos.lerp(new THREE.Vector3(this.runnerPos.x * 0.3, 6.8, this.runnerPos.z + 10.2), 1 - Math.exp(-7 * dt));
-    this.camLook.lerp(new THREE.Vector3(0, 1.2, this.runnerPos.z - 8), 1 - Math.exp(-8 * dt));
+    this.runnerGroup.scale.set(xz, this.runnerSquashY, xz);
   }
 
   private finishArena(bonusScore: number) {
     if (this.arenaFinished || !this.activeArena) return;
     this.arenaFinished = true;
+    this.addTrauma(0.45);
+    this.triggerHitStop(0.06);
     sfx.badgeFanfare();
-    this.spawnBurst(this.runnerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#e5a324', 36);
+    this.spawnBurst(this.runnerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ffd24c', 40);
 
     const t = this.arenaTime;
     const m = this.arenaMistakes;
@@ -2260,7 +2657,7 @@ export class TokenCityEngine {
 
     window.setTimeout(() => {
       if (!this.disposed) this.callbacks.onArenaComplete(payload);
-    }, 650);
+    }, 700);
   }
 
   private emitArenaHud() {
@@ -2338,40 +2735,42 @@ export class TokenCityEngine {
     this.callbacks.onArenaHudUpdate(hud);
   }
 
-  // ---------- PARTICLES ----------
+  // ---------- WIND WAKER CARTOON PARTICLES ----------
 
-  private spawnBurst(origin: THREE.Vector3, colorHex: string, count = 16) {
-    const geo = new THREE.OctahedronGeometry(0.16, 0);
+  private spawnBurst(origin: THREE.Vector3, colorHex: string, count = 18) {
+    const geo = new THREE.OctahedronGeometry(0.22, 0);
     for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: colorHex,
-        emissive: colorHex,
-        emissiveIntensity: 0.4,
-        roughness: 0.4,
-      });
+      const mat = this.toon(colorHex, { emissive: colorHex, emissiveIntensity: 0.75 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(origin);
       const ang = Math.random() * Math.PI * 2;
-      const spd = 2.2 + Math.random() * 4.5;
-      const vel = new THREE.Vector3(Math.cos(ang) * spd, 2.8 + Math.random() * 4.2, Math.sin(ang) * spd);
+      const spd = 2.4 + Math.random() * 5.0;
+      const vel = new THREE.Vector3(Math.cos(ang) * spd, 3.2 + Math.random() * 4.5, Math.sin(ang) * spd);
       this.particleGroup.add(mesh);
-      this.particles.push({ mesh, vel, life: 0.75 + Math.random() * 0.45, maxLife: 1.0, scale0: 0.8 + Math.random() * 0.7 });
+      this.particles.push({
+        mesh,
+        vel,
+        life: 0.72 + Math.random() * 0.42,
+        maxLife: 1.0,
+        scale0: 0.85 + Math.random() * 0.75,
+        gravity: 9.8,
+      });
     }
   }
 
-  private spawnDust(origin: THREE.Vector3) {
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.14, 6, 6),
-      new THREE.MeshStandardMaterial({ color: '#d7e2dc', roughness: 0.9, transparent: true, opacity: 0.7 })
-    );
-    mesh.position.copy(origin).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.16, (Math.random() - 0.5) * 0.3));
+  private spawnCartoonPuff(origin: THREE.Vector3) {
+    const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), this.toon('#fff9ec'));
+    mesh.position
+      .copy(origin)
+      .add(new THREE.Vector3((Math.random() - 0.5) * 0.35, 0.24, (Math.random() - 0.5) * 0.35));
     this.particleGroup.add(mesh);
     this.particles.push({
       mesh,
-      vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.85, (Math.random() - 0.5) * 0.6),
-      life: 0.35,
-      maxLife: 0.35,
-      scale0: 0.9,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 1.35, (Math.random() - 0.5) * 0.8),
+      life: 0.42,
+      maxLife: 0.42,
+      scale0: 1.0,
+      gravity: 1.2,
     });
   }
 
@@ -2385,8 +2784,9 @@ export class TokenCityEngine {
         this.particles.splice(i, 1);
         continue;
       }
-      p.vel.y -= 9.8 * dt;
+      p.vel.y -= p.gravity * dt;
       p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.rotation.y += dt * 4;
       const s = Math.max(0.01, (p.life / p.maxLife) * p.scale0);
       p.mesh.scale.setScalar(s);
     }
@@ -2397,14 +2797,22 @@ export class TokenCityEngine {
   private animate = () => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.animate);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const rawDt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.elapsedTime;
 
+    // Brief hit-stop freeze frames for punchy combat / unlock impacts
+    if (this.hitStop > 0) {
+      this.hitStop -= rawDt;
+      this.composer.render();
+      return;
+    }
+
+    const dt = rawDt;
     this.updateParticles(dt);
 
     if (this.mode === 'city') {
       this.updateCityWorld(dt, t);
-      this.updateCityPlayer(dt);
+      this.updateCityPlayer(dt, t);
       this.pinEmitTimer += dt;
       if (this.pinEmitTimer >= 0.032) {
         this.pinEmitTimer = 0;
@@ -2424,112 +2832,138 @@ export class TokenCityEngine {
       }
     }
 
-    this.camera.position.copy(this.camPos);
+    // Apply decaying trauma camera shake
+    this.trauma = Math.max(0, this.trauma - dt * 1.85);
+    const shake = this.trauma * this.trauma;
+    const ox = (Math.random() * 2 - 1) * 0.45 * shake;
+    const oy = (Math.random() * 2 - 1) * 0.45 * shake;
+
+    this.camera.position.set(this.camPos.x + ox, this.camPos.y + oy, this.camPos.z);
     this.camera.lookAt(this.camLook);
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   };
 
   private updateCityWorld(dt: number, t: number) {
-    // Undulating harbour water
-    const posAttr = this.waterMesh.geometry.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < posAttr.count; i++) {
-      const x = posAttr.getX(i);
-      const z = posAttr.getZ(i);
-      const wave = Math.sin(x * 0.09 + t * 1.15) * 0.22 + Math.cos(z * 0.08 + t * 0.9) * 0.18;
-      posAttr.setY(i, this.waterBaseY[i] + wave);
-    }
-    posAttr.needsUpdate = true;
+    // Advance Wind Waker GLSL Great Sea ocean waves & foam
+    this.oceanUniforms.uTime.value = t;
 
-    // Central obelisk hover
-    const ob = this.cityGroup.getObjectByName('centralObelisk');
-    if (ob) {
-      ob.rotation.y = t * 0.6;
-      ob.position.y = 2.1 + Math.sin(t * 1.8) * 0.18;
+    // Spin central Windfall windmill sails & lighthouse sunbeam
+    if (this.windmillBlades) {
+      this.windmillBlades.rotation.z -= dt * 0.95;
+    }
+    if (this.lighthouseBeam) {
+      this.lighthouseBeam.rotation.y += dt * 0.45;
     }
 
-    // Swaying trees
+    // Drifting sky clouds
+    for (const c of this.clouds) {
+      c.angle += dt * c.speed;
+      c.mesh.position.set(Math.cos(c.angle) * c.radius, c.y, Math.sin(c.angle) * c.radius);
+      c.mesh.rotation.y = -c.angle;
+    }
+
+    // Flapping white seagulls
+    for (const g of this.gulls) {
+      const ang = t * g.speed + g.phase;
+      g.group.position.set(
+        Math.cos(ang) * g.radius,
+        g.height + Math.sin(t * 2.2 + g.phase) * 0.55,
+        Math.sin(ang) * g.radius
+      );
+      g.group.rotation.y = -ang;
+      const flap = Math.sin(t * 7.5 + g.phase) * 0.48;
+      g.wingL.rotation.z = flap;
+      g.wingR.rotation.z = -flap;
+    }
+
+    // Swaying coastal trees & palms
     for (const tr of this.trees) {
-      tr.mesh.rotation.z = Math.sin(t * 1.4 + tr.phase) * 0.025;
+      tr.mesh.rotation.z = Math.sin(t * 1.65 + tr.phase) * 0.032;
     }
 
     // Bobbing harbour buoys
     for (const b of this.buoys) {
-      b.mesh.position.y = -1.35 + Math.sin(t * 1.9 + b.phase) * 0.14;
-      b.mesh.rotation.z = Math.cos(t * 1.5 + b.phase) * 0.08;
+      b.mesh.position.y = -1.3 + Math.sin(t * 2.0 + b.phase) * 0.16;
+      b.mesh.rotation.z = Math.cos(t * 1.6 + b.phase) * 0.1;
     }
 
-    // Autonomous skyline drones
-    for (const d of this.drones) {
-      const ang = t * d.speed + d.phase;
-      const nx = Math.cos(ang) * d.radius;
-      const nz = Math.sin(ang) * d.radius;
-      d.mesh.position.set(nx, d.height + Math.sin(t * 2 + d.phase) * 0.35, nz);
-      d.mesh.rotation.y = -ang;
-    }
-
-    // District landmark & boss animations
+    // District landmarks, bosses & sequential Lock Gates
     for (const id of EPISODE_ORDER) {
       const rig = this.landmarks[id];
       if (!rig) continue;
 
-      rig.beacon.rotation.y = t * 1.6;
-      rig.beacon.position.y = 4.6 + Math.sin(t * 2.4) * 0.25;
+      rig.beacon.rotation.y = t * 1.8;
+      rig.beacon.position.y = 4.8 + Math.sin(t * 2.5) * 0.28;
 
-      // Boss idle breathing & gentle head turn toward player
-      rig.bossGroup.position.y = 0.24 + Math.sin(t * 2.6 + EPISODES[id].number) * 0.04;
+      // Animate physical locked gate: lowers cleanly into the ground once playable!
+      if (rig.lockGate) {
+        const targetY = rig.playable ? -3.4 : 0;
+        rig.lockGate.position.y = THREE.MathUtils.lerp(
+          rig.lockGate.position.y,
+          targetY,
+          1 - Math.exp(-5 * dt)
+        );
+        rig.lockGate.visible = rig.lockGate.position.y > -3.15;
+        const gem = rig.lockGate.getObjectByName('lockGem');
+        if (gem) {
+          gem.rotation.y = t * 2.4;
+          gem.position.y = 2.5 + Math.sin(t * 3.2) * 0.18;
+        }
+      }
+
+      // Boss breathing & head-turn toward player
+      rig.bossGroup.position.y = 0.28 + Math.sin(t * 2.8 + EPISODES[id].number) * 0.05;
       const bossWorld = new THREE.Vector3();
       rig.bossGroup.getWorldPosition(bossWorld);
-      if (bossWorld.distanceTo(this.playerPos) < 10) {
+      if (bossWorld.distanceTo(this.playerPos) < 10.5) {
         const dx = this.playerPos.x - bossWorld.x;
         const dz = this.playerPos.z - bossWorld.z;
         const targetYaw = Math.atan2(dx, dz);
-        rig.bossGroup.rotation.y = THREE.MathUtils.lerp(rig.bossGroup.rotation.y, targetYaw, 1 - Math.exp(-5 * dt));
+        rig.bossGroup.rotation.y = THREE.MathUtils.lerp(
+          rig.bossGroup.rotation.y,
+          targetYaw,
+          1 - Math.exp(-5 * dt)
+        );
       }
 
       if (rig.diceTotem) {
         if (rig.unlocked) {
-          rig.diceTotem.rotation.y += dt * 1.1;
+          rig.diceTotem.rotation.y += dt * 1.2;
           rig.diceTotem.rotation.x = Math.sin(t * 0.9) * 0.25;
-          rig.diceTotem.position.y = 9.2 + Math.sin(t * 2) * 0.28;
+          rig.diceTotem.position.y = 9.4 + Math.sin(t * 2.1) * 0.28;
         } else {
-          // Glitched stutter spin when locked
           rig.diceTotem.rotation.y = Math.floor(t * 4) * 0.35;
         }
       }
       if (rig.tollArm) {
-        const targetZ = rig.unlocked ? Math.PI * 0.42 : 0;
+        const targetZ = rig.unlocked ? Math.PI * 0.44 : 0;
         rig.tollArm.rotation.z = THREE.MathUtils.lerp(rig.tollArm.rotation.z, targetZ, 1 - Math.exp(-4 * dt));
       }
       if (rig.craneBoom && rig.craneHook) {
-        rig.craneBoom.rotation.y = Math.sin(t * (rig.unlocked ? 0.55 : 0.18)) * 0.45;
-        rig.craneHook.position.y = -1.6 + Math.sin(t * 1.3) * 0.65;
+        rig.craneBoom.rotation.y = Math.sin(t * (rig.unlocked ? 0.58 : 0.18)) * 0.45;
+        rig.craneHook.position.y = -1.6 + Math.sin(t * 1.35) * 0.65;
       }
       if (rig.barge) {
-        rig.barge.position.y = -1.25 + Math.sin(t * 1.4) * 0.18;
-        rig.barge.rotation.z = Math.cos(t * 1.1) * 0.035;
+        rig.barge.position.y = -1.25 + Math.sin(t * 1.45) * 0.2;
+        rig.barge.rotation.z = Math.cos(t * 1.15) * 0.04;
       }
       if (rig.floatingIslands) {
         rig.floatingIslands.forEach((isl, idx) => {
-          isl.position.y = (rig.unlocked ? 6.4 : 5.4) + Math.sin(t * 1.6 + idx * 1.5) * 0.35;
-          isl.rotation.y += dt * (rig.unlocked ? 0.45 : 0.15);
-        });
-      }
-      if (rig.lanterns) {
-        rig.lanterns.forEach((l, idx) => {
-          l.position.x += Math.sin(t * 2 + idx) * 0.0015;
+          isl.position.y = (rig.unlocked ? 6.5 : 5.5) + Math.sin(t * 1.7 + idx * 1.5) * 0.36;
+          isl.rotation.y += dt * (rig.unlocked ? 0.5 : 0.15);
         });
       }
       if (rig.contextRings) {
         rig.contextRings.forEach((ring, idx) => {
-          ring.rotation.z = t * (rig.unlocked ? 0.9 : 0.3) * (idx % 2 === 0 ? 1 : -1);
-          const scale = rig.unlocked ? 1 + Math.sin(t * 2.2 - idx * 0.5) * 0.06 : 1;
+          ring.rotation.z = t * (rig.unlocked ? 0.95 : 0.3) * (idx % 2 === 0 ? 1 : -1);
+          const scale = rig.unlocked ? 1 + Math.sin(t * 2.3 - idx * 0.5) * 0.06 : 1;
           ring.scale.setScalar(scale);
         });
       }
     }
   }
 
-  private updateCityPlayer(dt: number) {
+  private updateCityPlayer(dt: number, t: number) {
     let inputX = 0;
     let inputZ = 0;
     if (!this.inputLocked) {
@@ -2542,26 +2976,25 @@ export class TokenCityEngine {
     const moveDir = new THREE.Vector3();
     if (inputX !== 0 || inputZ !== 0) {
       this.navTarget = null;
-      // Rotate movement relative to camera yaw offset
       const raw = new THREE.Vector3(inputX, 0, inputZ).normalize();
       raw.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.camYawOffset);
       moveDir.copy(raw);
     } else if (this.navTarget) {
       const toTarget = this.navTarget.clone().sub(this.playerPos);
       toTarget.y = 0;
-      if (toTarget.length() < 0.65) {
+      if (toTarget.length() < 0.7) {
         this.navTarget = null;
       } else {
         moveDir.copy(toTarget.normalize());
       }
     }
 
-    const maxSpeed = 11.2;
+    const maxSpeed = 11.4;
     const targetVel = moveDir.multiplyScalar(maxSpeed);
     this.playerVel.lerp(targetVel, 1 - Math.exp(-9 * dt));
     this.playerPos.addScaledVector(this.playerVel, dt);
 
-    // Keep smoothly on main island
+    // Keep smoothly inside the seawall
     const rad = Math.hypot(this.playerPos.x, this.playerPos.z);
     if (rad > 25.5) {
       const scale = 25.5 / rad;
@@ -2577,41 +3010,51 @@ export class TokenCityEngine {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.playerYaw += diff * Math.min(1, dt * 10);
 
-      // Physical lean into turns
       this.playerBody.rotation.z = THREE.MathUtils.lerp(
         this.playerBody.rotation.z,
-        THREE.MathUtils.clamp(-diff * 0.45, -0.28, 0.28),
+        THREE.MathUtils.clamp(-diff * 0.45, -0.3, 0.3),
         1 - Math.exp(-10 * dt)
       );
 
-      this.frontWheel.rotation.x += speed * dt * 2.4;
-      this.rearWheel.rotation.x += speed * dt * 2.4;
+      this.frontWheel.rotation.x += speed * dt * 2.5;
+      this.rearWheel.rotation.x += speed * dt * 2.5;
 
       this.dustTimer += dt;
-      if (this.dustTimer > 0.14 && this.playerJumpY < 0.1) {
+      if (this.dustTimer > 0.13 && this.playerJumpY < 0.1) {
         this.dustTimer = 0;
-        this.spawnDust(this.playerPos);
+        this.spawnCartoonPuff(this.playerPos);
       }
     } else {
       this.playerBody.rotation.z = THREE.MathUtils.lerp(this.playerBody.rotation.z, 0, 1 - Math.exp(-8 * dt));
     }
 
-    // Playful scooter hop
+    // Fluttering sail pennant
+    if (this.playerPennant) {
+      this.playerPennant.rotation.y = Math.sin(t * (7 + speed * 0.8)) * 0.28;
+    }
+
+    // Playful Wind-Skiff hop with squash & stretch
     if (this.playerJumpY > 0 || this.playerJumpVy > 0) {
       this.playerJumpVy -= 22 * dt;
       this.playerJumpY += this.playerJumpVy * dt;
       if (this.playerJumpY <= 0) {
         this.playerJumpY = 0;
         this.playerJumpVy = 0;
+        this.playerSquashY = 0.76;
+        sfx.land();
       }
     }
+
+    this.playerSquashY = THREE.MathUtils.lerp(this.playerSquashY, 1, 1 - Math.exp(-13 * dt));
+    const xz = 1 / Math.sqrt(Math.max(0.5, this.playerSquashY));
+    this.playerBody.scale.set(xz, this.playerSquashY, xz);
 
     this.playerGroup.position.set(this.playerPos.x, this.playerJumpY, this.playerPos.z);
     this.playerGroup.rotation.y = this.playerYaw;
 
     // Proximity detection to the 4 district bosses
     let nearest: EpisodeId | null = null;
-    let bestDist = 7.4;
+    let bestDist = 7.6;
     for (const id of EPISODE_ORDER) {
       const [wx, , wz] = EPISODES[id].worldPos;
       const d = Math.hypot(this.playerPos.x - wx, this.playerPos.z - wz);
@@ -2625,16 +3068,16 @@ export class TokenCityEngine {
       this.callbacks.onNearEpisodeChange(nearest);
     }
 
-    // Smooth damped architectural third-person follow camera
+    // Smooth third-person coastal adventure camera
     const camDist = 17.5 * this.camZoom;
-    const camHeight = 13.5 * this.camZoom;
+    const camHeight = 13.8 * this.camZoom;
     const desiredCam = new THREE.Vector3(
       this.playerPos.x + Math.sin(this.camYawOffset) * camDist,
       camHeight,
       this.playerPos.z + Math.cos(this.camYawOffset) * camDist
     );
     this.camPos.lerp(desiredCam, 1 - Math.exp(-5.5 * dt));
-    const desiredLook = new THREE.Vector3(this.playerPos.x, 1.4, this.playerPos.z - 1.2);
+    const desiredLook = new THREE.Vector3(this.playerPos.x, 1.6, this.playerPos.z - 1.2);
     this.camLook.lerp(desiredLook, 1 - Math.exp(-6.5 * dt));
   }
 
@@ -2656,7 +3099,9 @@ export class TokenCityEngine {
     for (const id of EPISODE_ORDER) {
       const ep = EPISODES[id];
       const [wx, , wz] = ep.worldPos;
-      const pt = projectPoint(new THREE.Vector3(wx, 5.8, wz));
+      const pt = projectPoint(new THREE.Vector3(wx, 6.0, wz));
+      const cleared = this.unlockedSet.has(id);
+      const playable = this.playableSet.has(id);
       pins.push({
         id,
         label: ep.bossName,
@@ -2664,8 +3109,9 @@ export class TokenCityEngine {
         x: pt.x,
         y: pt.y,
         visible: pt.visible,
-        unlocked: this.unlockedSet.has(id),
-        isNext: this.nextEpisodeId === id && !this.unlockedSet.has(id),
+        unlocked: cleared,
+        playable,
+        isNext: this.nextEpisodeId === id && !cleared,
         isNear: this.nearEpisode === id,
         kind: 'episode',
         stepsDone: this.progressCounts[id] || 0,
@@ -2673,7 +3119,7 @@ export class TokenCityEngine {
     }
 
     HORIZON_ISLANDS.forEach((isl) => {
-      const pt = projectPoint(new THREE.Vector3(isl.pos[0], isl.pos[1] + 7.2, isl.pos[2]));
+      const pt = projectPoint(new THREE.Vector3(isl.pos[0], isl.pos[1] + 7.5, isl.pos[2]));
       pins.push({
         id: isl.id,
         label: isl.name,
@@ -2682,6 +3128,7 @@ export class TokenCityEngine {
         y: pt.y,
         visible: pt.visible,
         unlocked: false,
+        playable: false,
         isNext: false,
         isNear: false,
         kind: 'horizon',
@@ -2709,10 +3156,13 @@ export class TokenCityEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+    this.bloomPass.setSize(w, h);
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.inputLocked) return;
+    sfx.unlock();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
       const activeTag = (document.activeElement?.tagName || '').toLowerCase();
       if (activeTag !== 'input' && activeTag !== 'textarea') {
@@ -2723,7 +3173,8 @@ export class TokenCityEngine {
 
     if (e.code === 'Space') {
       if (this.mode === 'city' && this.playerJumpY <= 0.01) {
-        this.playerJumpVy = 8.0;
+        this.playerJumpVy = 8.2;
+        this.playerSquashY = 1.24;
         sfx.jump();
       } else if (this.mode === 'arena') {
         this.tryRunnerJump();
@@ -2740,6 +3191,7 @@ export class TokenCityEngine {
 
   private onPointerDown = (e: PointerEvent) => {
     if (this.inputLocked) return;
+    sfx.unlock();
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
     if (this.mode === 'arena' && this.activeArena === 'l0-tokens') {
       this.fireShrinkRay();
@@ -2761,9 +3213,8 @@ export class TokenCityEngine {
   private onPointerUp = (e: PointerEvent) => {
     if (!this.draggingOrbit) return;
     this.draggingOrbit = false;
-    const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
-    if (dist < 6 && this.mode === 'city' && !this.inputLocked) {
-      // Click-to-ride on ground plane
+    const moved = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
+    if (moved < 6 && this.mode === 'city' && !this.inputLocked) {
       const rect = this.renderer.domElement.getBoundingClientRect();
       const ndc = new THREE.Vector2(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -2772,15 +3223,17 @@ export class TokenCityEngine {
       this.raycaster.setFromCamera(ndc, this.camera);
       const hit = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
-        if (Math.hypot(hit.x, hit.z) < 26) {
+        const r = Math.hypot(hit.x, hit.z);
+        if (r <= 26.5) {
           this.navTarget = hit;
+          this.spawnCartoonPuff(hit);
         }
       }
     }
   };
 
   private onWheel = (e: WheelEvent) => {
-    if (this.mode !== 'city' || this.inputLocked) return;
-    this.camZoom = THREE.MathUtils.clamp(this.camZoom + e.deltaY * 0.0006, 0.72, 1.55);
+    if (this.inputLocked || this.mode !== 'city') return;
+    this.camZoom = THREE.MathUtils.clamp(this.camZoom + e.deltaY * 0.0008, 0.72, 1.45);
   };
 }

@@ -8,6 +8,13 @@ export type BadgeRarity = 'Bronze' | 'Silver' | 'Gold' | 'Prismatic';
 
 export type MissionStep = 1 | 2 | 3;
 
+export interface AudioSettings {
+  master: number; // 0..1
+  music: number; // 0..1
+  sfx: number; // 0..1
+  muted: boolean;
+}
+
 export interface BadgeRecord {
   episodeId: EpisodeId;
   rarity: BadgeRarity;
@@ -33,7 +40,7 @@ export interface PlayerProfile {
   joinedAt: string;
   lastActiveDay: string;
   streakDays: number;
-  muted: boolean;
+  audio: AudioSettings;
   onboarded: boolean;
 }
 
@@ -84,7 +91,8 @@ export interface WorldPinProjection {
   x: number;
   y: number;
   visible: boolean;
-  unlocked: boolean;
+  unlocked: boolean; // cleared / badge won
+  playable: boolean; // unlocked by sequential order
   isNext: boolean;
   isNear: boolean;
   kind: 'episode' | 'horizon';
@@ -102,7 +110,6 @@ export interface ArenaHudState {
   mistakes: number;
   statusBanner: string;
   statusTone: 'neutral' | 'good' | 'warn';
-  // Episode-specific controls / telemetry
   temperature?: number;
   promptText?: string;
   radarHint?: string;

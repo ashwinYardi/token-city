@@ -15,7 +15,7 @@ import { AVATAR_ACCENTS, EPISODES, EPISODE_ORDER, NEXT_UP_IDS } from '../data/ep
 import { CURRICULUM_DATA } from '../data/generated';
 import type { EpisodeId, GameSaveState } from '../types/game';
 import { openXShareIntent, renderPassportPng, triggerDownload } from '../utils/shareCard';
-import { getPlayerRank } from '../utils/storage';
+import { getPlayerRank, isEpisodePlayable } from '../utils/storage';
 
 interface Props {
   state: GameSaveState;
@@ -55,7 +55,7 @@ export const PassportModal: React.FC<Props> = ({
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateProfile(name.trim() || 'City Rider', handle.trim().replace(/^@/, ''), accent);
+    onUpdateProfile(name.trim() || 'Island Captain', handle.trim().replace(/^@/, ''), accent);
     setEditing(false);
   };
 
@@ -75,25 +75,21 @@ export const PassportModal: React.FC<Props> = ({
         <div className="modal-inner">
           <div className="modal-header-row">
             <span className="eyebrow">
-              <Award size={14} /> TOKEN CITY PASSPORT &amp; LIVING BADGE CASE
+              <Award size={14} /> CAPTAIN PASSPORT &amp; LIVING BADGE CASE
             </span>
             <button type="button" className="icon-close-btn" onClick={onClose} aria-label="Close">
               <X size={18} />
             </button>
           </div>
 
-          {/* Profile Header Card */}
           <div className="passport-profile-card">
             <div className="passport-id-left">
-              <div
-                className="passport-avatar"
-                style={{ background: state.profile.avatarAccent }}
-              >
+              <div className="passport-avatar" style={{ background: state.profile.avatarAccent }}>
                 {(state.profile.callsign || 'C').slice(0, 1).toUpperCase()}
               </div>
               <div>
                 <div className="passport-name-row">
-                  <h2>{state.profile.callsign || 'City Rider'}</h2>
+                  <h2>{state.profile.callsign || 'Island Captain'}</h2>
                   <button
                     type="button"
                     className="chip-btn"
@@ -130,7 +126,7 @@ export const PassportModal: React.FC<Props> = ({
             <form className="profile-edit-box" onSubmit={handleSaveProfile}>
               <div className="edit-grid">
                 <div className="field-group">
-                  <label htmlFor="ed-name">Callsign</label>
+                  <label htmlFor="ed-name">Captain Name</label>
                   <input
                     id="ed-name"
                     type="text"
@@ -172,14 +168,15 @@ export const PassportModal: React.FC<Props> = ({
             </form>
           )}
 
-          {/* KPI Strip */}
           <div className="passport-kpis mono-num">
             <div className="kpi-box">
               <span>Badges Collected</span>
-              <strong>{unlockedCount} / {totalModules}+</strong>
+              <strong>
+                {unlockedCount} / {totalModules}+
+              </strong>
             </div>
             <div className="kpi-box">
-              <span>City Landmarks Lit</span>
+              <span>Island Landmarks Lit</span>
               <strong>{unlockedCount} / 4 Live</strong>
             </div>
             <div className="kpi-box">
@@ -194,10 +191,9 @@ export const PassportModal: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Badge Case Grid (Live 4 + Shadowed Coming Soon TAVI Pull) */}
           <div className="passport-scroll">
             <div className="case-section-head">
-              <h3>Season 1 · Ground Floor Badges (Playable Now)</h3>
+              <h3>Season 1 · Ground Floor Badges (Play in Order 1 → 4)</h3>
               <span className="mono-num">{unlockedCount} / 4 unlocked</span>
             </div>
 
@@ -205,20 +201,31 @@ export const PassportModal: React.FC<Props> = ({
               {EPISODE_ORDER.map((id) => {
                 const ep = EPISODES[id];
                 const badge = state.badges[id];
+                const playable = isEpisodePlayable(state, id);
                 return (
                   <div
                     key={id}
-                    className={`badge-slot ${badge ? 'unlocked' : 'locked'}`}
+                    className={`badge-slot ${badge ? 'unlocked' : playable ? 'open-next' : 'locked'}`}
                     style={{ '--ep-accent': ep.accentHex, '--ep-soft': ep.accentSoft } as React.CSSProperties}
                   >
                     <div className="badge-slot-top">
                       <span className="slot-orb">{badge ? ep.badgeGlyph : <Lock size={20} />}</span>
                       <span className="slot-status mono-num">
-                        {badge ? `${badge.rarity.toUpperCase()} ✓` : `EP 0${ep.number}`}
+                        {badge
+                          ? `${badge.rarity.toUpperCase()} ✓`
+                          : playable
+                            ? `EP 0${ep.number} OPEN`
+                            : `LOCKED`}
                       </span>
                     </div>
                     <strong>{ep.badgeName}</strong>
-                    <p>{badge ? `${badge.streetTitle} · ${badge.bestTimeSec.toFixed(1)}s` : `Beat ${ep.bossName}`}</p>
+                    <p>
+                      {badge
+                        ? `${badge.streetTitle} · ${badge.bestTimeSec.toFixed(1)}s`
+                        : playable
+                          ? `Beat ${ep.bossName}`
+                          : `Clear Ep 0${ep.number - 1} first`}
+                    </p>
                     <div className="slot-actions">
                       {badge ? (
                         <button
@@ -229,13 +236,22 @@ export const PassportModal: React.FC<Props> = ({
                           <Share2 size={13} />
                           <span>Share Card</span>
                         </button>
-                      ) : (
+                      ) : playable ? (
                         <button
                           type="button"
                           className="chip-btn"
                           onClick={() => onSelectEpisode(id)}
                         >
                           <span>Go to District →</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="chip-btn locked-chip"
+                          onClick={() => onSelectEpisode(id)}
+                        >
+                          <Lock size={12} />
+                          <span>Locked</span>
                         </button>
                       )}
                     </div>
@@ -281,7 +297,6 @@ export const PassportModal: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Footer Reset Control */}
           <div className="passport-footer">
             {!confirmReset ? (
               <button
