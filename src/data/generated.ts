@@ -25,7 +25,9 @@ export const CURRICULUM_DATA = {
         "Stanford CS336, Language Modeling from Scratch",
         "3Blue1Brown, Neural networks series",
         "Chip Huyen, AI Engineering"
-      ]
+      ],
+      "fresh_as_of": "November 2026",
+      "review": "Every month: check that month's model releases and papers, update the frontier modules, and add anything that has become standard."
     }
   },
   "levels": [
@@ -786,13 +788,15 @@ export const CURRICULUM_DATA = {
       "level": 1,
       "title": "How the model knows word order",
       "question": "Attention sees a bag of tokens, so where does order come from?",
-      "can": "Explain positional encoding and why RoPE shows up in every modern model.",
+      "can": "Explain positional encoding, build RoPE yourself, and say why late-2026 models rotate only part of each head (partial RoPE) or skip position in some layers (NoPE).",
       "jargon": [
         "positional encoding",
         "absolute position",
         "relative position",
         "RoPE",
-        "context extension"
+        "context extension",
+        "partial RoPE",
+        "NoPE"
       ],
       "sources": [
         {
@@ -802,6 +806,10 @@ export const CURRICULUM_DATA = {
         {
           "name": "Raschka, Build an LLM from Scratch, ch.2 and ch.4",
           "url": "https://sebastianraschka.com/llms-from-scratch/"
+        },
+        {
+          "name": "Raschka, Understanding Positional Embeddings in Modern LLMs (Nov 2026)",
+          "url": "https://magazine.sebastianraschka.com/p/understanding-positional-embeddings"
         }
       ],
       "proof": [
@@ -994,15 +1002,19 @@ export const CURRICULUM_DATA = {
     {
       "id": "arch-modern",
       "level": 2,
-      "title": "Inside a 2026 open model: what changed since GPT-2",
+      "title": "Inside a late-2026 open model: what changed since GPT-2",
       "question": "What is actually different inside today's open models compared with the GPT you built?",
-      "can": "Read a real model's config and point to each modern part: RMSNorm, SwiGLU, RoPE, grouped-query attention, MoE.",
+      "can": "Read a real model's config and point to each modern part: RMSNorm, SwiGLU, RoPE or partial RoPE, grouped-query or latent attention (MLA), hybrid attention layers, MoE with active vs total parameters, and multi-token prediction.",
       "jargon": [
         "RMSNorm",
         "SwiGLU",
         "RoPE",
         "grouped-query attention",
+        "multi-head latent attention (MLA)",
         "sliding-window attention",
+        "hybrid attention",
+        "active vs total parameters",
+        "multi-token prediction",
         "config.json"
       ],
       "sources": [
@@ -1013,18 +1025,83 @@ export const CURRICULUM_DATA = {
         {
           "name": "Raschka, LLMs-from-scratch: Qwen3 from scratch",
           "url": "https://github.com/rasbt/LLMs-from-scratch/tree/main/ch05/11_qwen3"
+        },
+        {
+          "name": "Raschka, Open October LLM architecture roundup (Nov 2026)",
+          "url": "https://sebastianraschka.com/blog/2026/open-october-llm-architecture-releases.html"
+        },
+        {
+          "name": "Raschka, LLM Architecture Gallery (updated through Dec 2026)",
+          "url": "https://sebastianraschka.com/llm-architecture-gallery/"
+        },
+        {
+          "name": "Gloeckle et al., Multi-token Prediction",
+          "url": "https://arxiv.org/abs/2404.19737"
         }
       ],
       "proof": [
         "CS336 lecture 3",
-        "Raschka bonus chapters"
+        "Raschka bonus chapters",
+        "Raschka Open October roundup (Nov 2026)"
       ],
       "exercise": "Download the config.json of a small open model from Hugging Face (no weights needed) and print, from the file itself, its layer count, hidden size, head counts, norm type and vocabulary size.",
       "figures": [
-        "side by side: GPT-2 block vs a 2026 block, changed parts highlighted"
+        "side by side: GPT-2 block vs a late-2026 hybrid block, changed parts highlighted"
       ],
       "prereqs": [
         "l1-training-stages"
+      ]
+    },
+    {
+      "id": "arch-hybrid-attention",
+      "level": 2,
+      "title": "Beyond full attention: linear, sliding-window and hybrid layers",
+      "question": "Full attention gets slow and memory-hungry on long text. What are late-2026 models doing instead?",
+      "can": "Explain why most new open models mix a few full-attention layers with many cheaper ones (sliding-window, linear attention, Gated DeltaNet), and build linear attention as a running state yourself.",
+      "jargon": [
+        "quadratic cost",
+        "sliding-window attention",
+        "linear attention",
+        "recurrent state",
+        "Gated DeltaNet",
+        "hybrid layer ratio",
+        "sparse attention"
+      ],
+      "sources": [
+        {
+          "name": "Katharopoulos et al., Transformers are RNNs (linear attention)",
+          "url": "https://arxiv.org/abs/2006.16236"
+        },
+        {
+          "name": "Yang et al., Gated Delta Networks",
+          "url": "https://arxiv.org/abs/2412.06464"
+        },
+        {
+          "name": "Kimi Linear: An Expressive, Efficient Attention Architecture",
+          "url": "https://arxiv.org/abs/2510.26692"
+        },
+        {
+          "name": "Raschka, Open October LLM architecture roundup (Nov 2026)",
+          "url": "https://sebastianraschka.com/blog/2026/open-october-llm-architecture-releases.html"
+        },
+        {
+          "name": "flash-linear-attention (reference kernels)",
+          "url": "https://github.com/fla-org/flash-linear-attention"
+        }
+      ],
+      "proof": [
+        "Raschka Open October roundup (Nov 2026)",
+        "Raschka LLM Architecture Gallery",
+        "CS336 architecture lecture"
+      ],
+      "exercise": "In NumPy, write causal linear attention two ways: the full T-by-T form and a loop that carries one running state. Check both give the same output (max difference under 1e-5) and time them for T = 256, 1024 and 4096. Pass: outputs match, and the running-state version's memory does not grow with T.",
+      "figures": [
+        "grid: full attention compares every pair; linear attention carries one state forward",
+        "stack: a hybrid model, 3 cheap layers for every 1 full-attention layer"
+      ],
+      "prereqs": [
+        "arch-modern",
+        "l1-attention"
       ]
     },
     {
@@ -1190,7 +1267,9 @@ export const CURRICULUM_DATA = {
         "GRPO",
         "verifiable reward",
         "group advantage",
-        "KL penalty"
+        "KL penalty",
+        "GSPO",
+        "sequence-level clipping"
       ],
       "sources": [
         {
@@ -1200,6 +1279,10 @@ export const CURRICULUM_DATA = {
         {
           "name": "Shao et al., DeepSeekMath (GRPO)",
           "url": "https://arxiv.org/abs/2402.03300"
+        },
+        {
+          "name": "Zheng et al., Group Sequence Policy Optimization (GSPO)",
+          "url": "https://arxiv.org/abs/2507.18071"
         }
       ],
       "proof": [
@@ -1816,7 +1899,8 @@ export const CURRICULUM_DATA = {
         "parallel tool calls",
         "MCP (Model Context Protocol)",
         "structured outputs",
-        "sandboxed execution"
+        "sandboxed execution",
+        "MCP 2026-07-28 spec (stateless)"
       ],
       "sources": [
         {
@@ -1826,6 +1910,10 @@ export const CURRICULUM_DATA = {
         {
           "name": "Model Context Protocol",
           "url": "https://modelcontextprotocol.io/"
+        },
+        {
+          "name": "MCP specification, 2026-07-28 revision",
+          "url": "https://modelcontextprotocol.io/specification/2026-07-28"
         }
       ],
       "proof": [
@@ -1920,6 +2008,48 @@ export const CURRICULUM_DATA = {
       "prereqs": [
         "l2-agents",
         "l0-context-window"
+      ]
+    },
+    {
+      "id": "l2-skills-memory",
+      "level": 3,
+      "title": "Agent skills and memory: agents that remember how",
+      "question": "An agent forgets everything between runs. How do late-2026 agents carry know-how and memory forward, and what can go wrong?",
+      "can": "Write a reusable skill (a SKILL.md folder), give an agent a memory file, measure whether either actually helps, and spot the prompt-injection risk in skills you did not write.",
+      "jargon": [
+        "agent skill",
+        "SKILL.md",
+        "progressive disclosure",
+        "memory file",
+        "Skills over MCP",
+        "long-horizon task",
+        "prompt injection"
+      ],
+      "sources": [
+        {
+          "name": "Anthropic, Equipping agents for the real world with Agent Skills",
+          "url": "https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills"
+        },
+        {
+          "name": "Agent Skills open format",
+          "url": "https://agentskills.io/"
+        },
+        {
+          "name": "MCP SEP-2640: Skills extension (final Sep 2026)",
+          "url": "https://modelcontextprotocol.io/seps/2640-skills-extension"
+        }
+      ],
+      "proof": [
+        "2026 production agent practice",
+        "MCP skills extension (Sep 2026)"
+      ],
+      "exercise": "Pick one repeatable task (for example: turn a CSV into a chart with a fixed style). Run an agent on it 10 times without a skill and 10 times with a SKILL.md you wrote. Pass: a logged table of all 20 runs with a clear pass/fail check per run, and a one-line verdict on whether the skill helped.",
+      "figures": [
+        "flow: agent sees skill names, loads one skill only when needed, runs its script",
+        "stack: what lives in the prompt, in a skill, and in a memory file"
+      ],
+      "prereqs": [
+        "l2-context-engineering"
       ]
     },
     {
@@ -2084,7 +2214,7 @@ export const CURRICULUM_DATA = {
     {
       "id": "l3-distillation",
       "level": 4,
-      "title": "Distillation and small models that punch up",
+      "title": "Distillation and small models that punch up (incl. on-policy distillation)",
       "question": "Can a 3B model do your task as well as the frontier one?",
       "can": "Distil a big model into a small one and measure what you lost.",
       "jargon": [
@@ -2092,7 +2222,9 @@ export const CURRICULUM_DATA = {
         "teacher model",
         "student model",
         "soft labels",
-        "task specialisation"
+        "task specialisation",
+        "on-policy distillation",
+        "multi-teacher distillation"
       ],
       "sources": [
         {
@@ -2102,6 +2234,10 @@ export const CURRICULUM_DATA = {
         {
           "name": "Huyen, AI Engineering, ch.7 and ch.8",
           "url": "https://github.com/chiphuyen/aie-book"
+        },
+        {
+          "name": "Thinking Machines, On-Policy Distillation",
+          "url": "https://thinkingmachines.ai/blog/on-policy-distillation/"
         }
       ],
       "proof": [
@@ -2629,6 +2765,50 @@ export const CURRICULUM_DATA = {
       ],
       "prereqs": [
         "l5-gpu"
+      ]
+    },
+    {
+      "id": "fr-rl-at-scale",
+      "level": 5,
+      "title": "RL at scale: environments, async rollouts, and why RL now uses most of the compute",
+      "question": "Frontier labs now spend more compute on reinforcement learning than on pretraining. What does that machinery look like?",
+      "can": "Explain actors vs learners, synchronous vs asynchronous RL, long-tail rollouts, training-inference mismatch, and what an RL environment and verifier are.",
+      "jargon": [
+        "RL environment",
+        "verifier",
+        "rollout",
+        "actor and learner",
+        "asynchronous RL",
+        "straggler",
+        "training-inference mismatch",
+        "agentic RL"
+      ],
+      "sources": [
+        {
+          "name": "Lambert, From Classical RL to Frontier LLMs: RL systems lecture (Dec 2026)",
+          "url": "https://rlhfbook.com/teach/rl-systems-2026/"
+        },
+        {
+          "name": "Scaling Behaviors of LLM RL Post-Training (ACL 2026)",
+          "url": "https://aclanthology.org/2026.acl-long.1444/"
+        },
+        {
+          "name": "The Landscape of Agentic Reinforcement Learning for LLMs: A Survey",
+          "url": "https://arxiv.org/abs/2509.02547"
+        }
+      ],
+      "proof": [
+        "Lambert RL systems 2026",
+        "ACL 2026 RL scaling study"
+      ],
+      "exercise": "Simulate an RL batch in plain Python: 64 rollouts whose lengths follow a long-tailed distribution (fixed seed). Compute how much GPU time sits idle when you wait for the whole batch (synchronous) versus refilling slots as rollouts finish (asynchronous). Pass: the script prints both idle percentages, and the asynchronous one is lower.",
+      "figures": [
+        "flow: inference GPUs generate rollouts, verifier scores them, learner updates weights, new weights flow back",
+        "grid: idle GPU time with sync vs async batches"
+      ],
+      "prereqs": [
+        "l3-rlvr-grpo",
+        "l5-parallelism"
       ]
     },
     {
