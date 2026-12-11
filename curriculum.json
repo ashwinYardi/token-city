@@ -1,48 +1,67 @@
 {
   "course": {
-    "title": "BitsByBlocks · AI Engineering Field Guide",
-    "subtitle": "From zero to building, post-training, and operating real frontier AI systems — hands-on, first-principles, and genuinely fun.",
+    "title": "BitsByBlocks · AI from Scratch",
+    "subtitle": "From your first neural network to training your own GPT, then shipping and running real AI systems. Hands-on, from first principles, and never finished.",
     "author": "Ashwin Yardi",
     "brand": "BitsByBlocks",
-    "url": "https://bitsbyblocks.com"
+    "url": "https://bitsbyblocks.com",
+    "method": {
+      "order": "Modules are listed in the order to learn them. Levels 0 to 2 are the from-scratch spine; Level 3 can start any time after the first module if you want quick wins.",
+      "session": [
+        "The problem in plain words",
+        "A tiny example worked with real numbers",
+        "You write the code",
+        "Predict the output, then run it",
+        "Explain it back in three sentences",
+        "Three recall questions the next day"
+      ],
+      "done_when": "You can explain the idea without notes and the lab's acceptance check passes.",
+      "spine_sources": [
+        "Karpathy, Neural Networks: Zero to Hero",
+        "Raschka, Build a Large Language Model (From Scratch)",
+        "Stanford CS336, Language Modeling from Scratch",
+        "3Blue1Brown, Neural networks series",
+        "Chip Huyen, AI Engineering"
+      ]
+    }
   },
   "levels": [
     {
       "level": 0,
-      "name": "Ground floor",
-      "after": "You can call an LLM on purpose instead of by vibes."
+      "name": "How a machine learns",
+      "after": "You can build and train a small neural network from scratch and explain every line."
     },
     {
       "level": 1,
-      "name": "Inside the box",
-      "after": "You can explain what happens to one token, end to end."
+      "name": "Build a language model",
+      "after": "You have trained your own tiny GPT and can explain tokens, embeddings, attention and sampling."
     },
     {
       "level": 2,
-      "name": "AI engineer",
-      "after": "You can ship a feature on top of a model and prove it works."
+      "name": "From GPT to ChatGPT",
+      "after": "You can explain how a base model becomes a chat and reasoning assistant, and what is inside a 2026 model."
     },
     {
       "level": 3,
-      "name": "Adapter",
-      "after": "You can change a model's behaviour with data, not just prompts."
+      "name": "AI engineer",
+      "after": "You can ship a feature on top of a model, and prove it works with evals."
     },
     {
       "level": 4,
-      "name": "Operator",
-      "after": "You can run it in production, fast, cheap, and observable."
+      "name": "Adapt and run",
+      "after": "You can fine-tune a model with data and serve it fast, cheap and observably."
     },
     {
       "level": 5,
-      "name": "Builder",
-      "after": "You can reason about training and systems the way a lab does."
+      "name": "Frontier builder",
+      "after": "You can reason about training and systems the way a lab does, and keep up as the field moves."
     }
   ],
   "modules": [
     {
       "id": "l0-what-is-an-llm",
       "level": 0,
-      "title": "What an LLM actually is",
+      "title": "The big picture: what an LLM actually is",
       "question": "What is the model really doing when it answers you?",
       "can": "Describe an LLM as a next-token predictor, and say what that rules out.",
       "jargon": [
@@ -81,8 +100,544 @@
       "prereqs": []
     },
     {
-      "id": "l0-tokens",
+      "id": "f-python-numpy",
       "level": 0,
+      "title": "NumPy for ML: think in arrays, not loops",
+      "question": "Why does every ML codebase look like array maths instead of for-loops?",
+      "can": "Write vectorised NumPy for sums, dot products and broadcasting, and explain why it is faster.",
+      "jargon": [
+        "array",
+        "shape",
+        "broadcasting",
+        "vectorisation",
+        "dot product"
+      ],
+      "sources": [
+        {
+          "name": "NumPy: the absolute basics for beginners",
+          "url": "https://numpy.org/doc/stable/user/absolute_beginners.html"
+        },
+        {
+          "name": "Stanford CS231n, Python and NumPy tutorial",
+          "url": "https://cs231n.github.io/python-numpy-tutorial/"
+        }
+      ],
+      "proof": [
+        "CS231n prerequisites",
+        "d2l.ai ch.2",
+        "fast.ai Part 2 foundations"
+      ],
+      "exercise": "Compute a dot product of two 1,000,000-length vectors with a Python loop and with NumPy; assert the results match to 1e-6 and print both timings.",
+      "figures": [
+        "grid: shapes (3,), (3,1), (1,3) and what broadcasting does",
+        "flow: loop vs one vectorised call"
+      ],
+      "prereqs": [
+        "l0-what-is-an-llm"
+      ]
+    },
+    {
+      "id": "f-fit-a-line",
+      "level": 0,
+      "title": "Fit a line: how a machine learns from its mistakes",
+      "question": "What does it mean for a program to 'learn' from data?",
+      "can": "Explain a model, its parameters, a prediction and an error, using y = w·x + b.",
+      "jargon": [
+        "model",
+        "parameter",
+        "weight",
+        "bias",
+        "prediction",
+        "error",
+        "dataset"
+      ],
+      "sources": [
+        {
+          "name": "Google ML Crash Course, linear regression",
+          "url": "https://developers.google.com/machine-learning/crash-course/linear-regression"
+        },
+        {
+          "name": "3Blue1Brown, But what is a neural network?",
+          "url": "https://www.3blue1brown.com/lessons/neural-networks"
+        }
+      ],
+      "proof": [
+        "Google MLCC",
+        "3Blue1Brown ch.1",
+        "d2l.ai ch.3"
+      ],
+      "exercise": "Given 6 (hours studied, test score) points, guess w and b by hand three times, compute the mean squared error each time, and keep the best guess; the script asserts your final error is lower than your first.",
+      "figures": [
+        "scatter: points with three guessed lines",
+        "flow: guess, measure error, nudge, repeat"
+      ],
+      "prereqs": [
+        "f-python-numpy"
+      ]
+    },
+    {
+      "id": "f-gradient-descent",
+      "level": 0,
+      "title": "Loss and gradient descent: walking downhill",
+      "question": "How does a model know which way to change its numbers?",
+      "can": "Run gradient descent by hand and explain what the learning rate does when it is too small or too big.",
+      "jargon": [
+        "loss function",
+        "mean squared error",
+        "gradient",
+        "slope",
+        "learning rate",
+        "step",
+        "converge",
+        "diverge"
+      ],
+      "sources": [
+        {
+          "name": "3Blue1Brown, Gradient descent, how neural networks learn",
+          "url": "https://www.3blue1brown.com/lessons/gradient-descent"
+        },
+        {
+          "name": "Google ML Crash Course, gradient descent",
+          "url": "https://developers.google.com/machine-learning/crash-course/linear-regression/gradient-descent"
+        }
+      ],
+      "proof": [
+        "3Blue1Brown ch.2",
+        "Google MLCC",
+        "d2l.ai ch.3"
+      ],
+      "exercise": "Write a 15-line gradient descent loop in plain Python that fits the line from the last lesson; run learning rates 0.001, 0.05 and 2.0 and show that one is slow, one converges and one explodes.",
+      "figures": [
+        "curve: loss over steps for three learning rates",
+        "bowl: a ball rolling downhill on the loss surface"
+      ],
+      "prereqs": [
+        "f-fit-a-line"
+      ]
+    },
+    {
+      "id": "f-derivatives",
+      "level": 0,
+      "title": "Derivatives and the chain rule, by feel",
+      "question": "What is a derivative really, and why does the chain rule let us train deep networks?",
+      "can": "Estimate any derivative numerically and use the chain rule to get it exactly for a 3-step expression.",
+      "jargon": [
+        "derivative",
+        "rate of change",
+        "partial derivative",
+        "chain rule",
+        "nudge"
+      ],
+      "sources": [
+        {
+          "name": "3Blue1Brown, Essence of calculus",
+          "url": "https://www.3blue1brown.com/topics/calculus"
+        },
+        {
+          "name": "Karpathy, Zero to Hero 1: building micrograd",
+          "url": "https://www.youtube.com/watch?v=VMj-3S1tku0"
+        }
+      ],
+      "proof": [
+        "Karpathy Zero to Hero 1",
+        "3Blue1Brown calculus",
+        "d2l.ai ch.2.4"
+      ],
+      "exercise": "For f(x) = (3x + 2)² compute the slope at x = 1 by nudging x by 0.0001, then by the chain rule; assert both agree to 3 decimal places.",
+      "figures": [
+        "flow: x → 3x+2 → square, with local slopes multiplied backwards",
+        "zoom: a curve that looks straight when you zoom in"
+      ],
+      "prereqs": [
+        "f-gradient-descent"
+      ]
+    },
+    {
+      "id": "f-backprop",
+      "level": 0,
+      "title": "Backpropagation: build your own autograd engine",
+      "question": "How does a network with millions of numbers find the slope for every one of them at once?",
+      "can": "Build a tiny autograd engine and explain backprop as the chain rule run backwards over a graph.",
+      "jargon": [
+        "computation graph",
+        "forward pass",
+        "backward pass",
+        "backpropagation",
+        "autograd",
+        "gradient accumulation"
+      ],
+      "sources": [
+        {
+          "name": "Karpathy, Zero to Hero 1: building micrograd",
+          "url": "https://www.youtube.com/watch?v=VMj-3S1tku0"
+        },
+        {
+          "name": "Karpathy, micrograd repo",
+          "url": "https://github.com/karpathy/micrograd"
+        },
+        {
+          "name": "3Blue1Brown, Backpropagation calculus",
+          "url": "https://www.3blue1brown.com/lessons/backpropagation-calculus"
+        }
+      ],
+      "proof": [
+        "Karpathy Zero to Hero 1",
+        "3Blue1Brown ch.3-4",
+        "CS231n backprop notes"
+      ],
+      "exercise": "Build a Value class with +, *, tanh and backward(); for a 2-input neuron assert every gradient matches a numerical estimate within 1e-6.",
+      "figures": [
+        "graph: a neuron drawn as nodes with values forward and gradients backward"
+      ],
+      "prereqs": [
+        "f-derivatives"
+      ]
+    },
+    {
+      "id": "f-neural-net",
+      "level": 0,
+      "title": "Neurons, layers, and your first neural network",
+      "question": "What is a neural network, and what does it actually learn?",
+      "can": "Build and train a small multi-layer network on your own autograd and say what each part does.",
+      "jargon": [
+        "neuron",
+        "activation function",
+        "layer",
+        "multi-layer perceptron (MLP)",
+        "training loop",
+        "zero_grad"
+      ],
+      "sources": [
+        {
+          "name": "Karpathy, Zero to Hero 1: building micrograd",
+          "url": "https://www.youtube.com/watch?v=VMj-3S1tku0"
+        },
+        {
+          "name": "Nielsen, Neural Networks and Deep Learning, ch.1",
+          "url": "http://neuralnetworksanddeeplearning.com/chap1.html"
+        },
+        {
+          "name": "3Blue1Brown, Neural networks series",
+          "url": "https://www.3blue1brown.com/topics/neural-networks"
+        }
+      ],
+      "proof": [
+        "Karpathy Zero to Hero 1",
+        "3Blue1Brown ch.1",
+        "Nielsen ch.1"
+      ],
+      "exercise": "Train a 2-16-16-1 MLP on your micrograd to separate a small two-moons dataset; acceptance: training accuracy of at least 95% and a loss curve that falls.",
+      "figures": [
+        "stack: inputs → layer → layer → output",
+        "before/after: decision boundary at step 0 and at the end"
+      ],
+      "prereqs": [
+        "f-backprop"
+      ]
+    },
+    {
+      "id": "f-tensors-pytorch",
+      "level": 0,
+      "title": "Vectors, matrices, and PyTorch: many neurons at once",
+      "question": "Why do real frameworks use matrices instead of one neuron at a time?",
+      "can": "Write a layer as one matrix multiply in PyTorch and check PyTorch's gradients against your own engine.",
+      "jargon": [
+        "vector",
+        "matrix",
+        "matrix multiply",
+        "tensor",
+        "shape",
+        "torch.autograd",
+        "nn.Module"
+      ],
+      "sources": [
+        {
+          "name": "PyTorch, Learn the Basics",
+          "url": "https://docs.pytorch.org/tutorials/beginner/basics/intro.html"
+        },
+        {
+          "name": "Dive into Deep Learning, linear algebra",
+          "url": "https://d2l.ai/chapter_preliminaries/linear-algebra.html"
+        }
+      ],
+      "proof": [
+        "d2l.ai ch.2",
+        "Raschka appendix A",
+        "CS336 lecture 2"
+      ],
+      "exercise": "Rebuild last lesson's MLP in PyTorch with the same starting weights; assert outputs and gradients match your micrograd version to 1e-5.",
+      "figures": [
+        "grid: a (batch, in) @ (in, out) multiply with shapes labelled"
+      ],
+      "prereqs": [
+        "f-neural-net"
+      ]
+    },
+    {
+      "id": "f-softmax-cross-entropy",
+      "level": 0,
+      "title": "From scores to probabilities: softmax and cross-entropy",
+      "question": "How does a model turn raw scores into odds, and how do we grade a guess about probabilities?",
+      "can": "Compute softmax and cross-entropy by hand and explain why a model guessing at random has loss ln(V).",
+      "jargon": [
+        "logit",
+        "softmax",
+        "probability distribution",
+        "cross-entropy",
+        "negative log likelihood"
+      ],
+      "sources": [
+        {
+          "name": "Dive into Deep Learning, softmax regression",
+          "url": "https://d2l.ai/chapter_linear-classification/softmax-regression.html"
+        },
+        {
+          "name": "Karpathy, Zero to Hero 2: makemore (bigram)",
+          "url": "https://www.youtube.com/watch?v=PaCmpygFfXo"
+        }
+      ],
+      "proof": [
+        "Karpathy Zero to Hero 2",
+        "d2l.ai ch.4",
+        "CS231n linear classify"
+      ],
+      "exercise": "Implement softmax and cross-entropy in NumPy; assert they match torch.nn.functional.cross_entropy, and that uniform scores over V classes give a loss of ln(V).",
+      "figures": [
+        "bars: three scores turned into three probabilities",
+        "curve: loss vs probability given to the right answer"
+      ],
+      "prereqs": [
+        "f-tensors-pytorch"
+      ]
+    },
+    {
+      "id": "f-training-hygiene",
+      "level": 0,
+      "title": "Training you can trust: data splits, overfitting, batches",
+      "question": "How do you know your model learned something instead of memorising?",
+      "can": "Split data, spot overfitting from two loss curves, and pick a batch size and learning rate on purpose.",
+      "jargon": [
+        "train/validation/test split",
+        "overfitting",
+        "generalisation",
+        "mini-batch",
+        "epoch",
+        "regularisation"
+      ],
+      "sources": [
+        {
+          "name": "Karpathy, A Recipe for Training Neural Networks",
+          "url": "https://karpathy.github.io/2019/04/25/recipe/"
+        },
+        {
+          "name": "Google ML Crash Course, overfitting",
+          "url": "https://developers.google.com/machine-learning/crash-course/overfitting"
+        }
+      ],
+      "proof": [
+        "Karpathy recipe",
+        "Google MLCC",
+        "fast.ai lesson 1-3"
+      ],
+      "exercise": "Train a PyTorch MLP on MNIST: first overfit 100 images on purpose (train acc 100%, val far lower), then train on the full set; acceptance: validation accuracy of at least 96% on CPU.",
+      "figures": [
+        "curve: train vs validation loss splitting apart",
+        "grid: batch → step → epoch"
+      ],
+      "prereqs": [
+        "f-softmax-cross-entropy"
+      ]
+    },
+    {
+      "id": "lm-bigram",
+      "level": 1,
+      "title": "Your first language model: count which letter comes next",
+      "question": "What is the simplest possible language model, and how do we score it?",
+      "can": "Build a counting bigram model, sample from it, and grade it with average negative log likelihood.",
+      "jargon": [
+        "language model",
+        "bigram",
+        "count table",
+        "sampling",
+        "average NLL"
+      ],
+      "sources": [
+        {
+          "name": "Karpathy, Zero to Hero 2: makemore (bigram)",
+          "url": "https://www.youtube.com/watch?v=PaCmpygFfXo"
+        },
+        {
+          "name": "Karpathy, makemore repo",
+          "url": "https://github.com/karpathy/makemore"
+        }
+      ],
+      "proof": [
+        "Karpathy Zero to Hero 2",
+        "Jurafsky & Martin ch.3"
+      ],
+      "exercise": "Build a 27×27 letter count table from a names file, sample 10 new names with a fixed seed, and print the model's average NLL on the data.",
+      "figures": [
+        "heatmap: the 27×27 next-letter counts",
+        "flow: pick a row, roll weighted dice, move on"
+      ],
+      "prereqs": [
+        "f-training-hygiene"
+      ]
+    },
+    {
+      "id": "lm-neural-bigram",
+      "level": 1,
+      "title": "The same model, learned by a neural network",
+      "question": "Can gradient descent discover the count table by itself?",
+      "can": "Train a one-layer network that reaches the same loss as counting, and explain why they meet.",
+      "jargon": [
+        "one-hot encoding",
+        "weight matrix",
+        "logits",
+        "softmax",
+        "smoothing"
+      ],
+      "sources": [
+        {
+          "name": "Karpathy, Zero to Hero 2: makemore (bigram)",
+          "url": "https://www.youtube.com/watch?v=PaCmpygFfXo"
+        }
+      ],
+      "proof": [
+        "Karpathy Zero to Hero 2"
+      ],
+      "exercise": "Train a single 27×27 weight matrix with gradient descent; acceptance: its loss ends within 0.01 of the counting model's loss.",
+      "figures": [
+        "side by side: count table vs learned weights (after exp and normalise)"
+      ],
+      "prereqs": [
+        "lm-bigram"
+      ]
+    },
+    {
+      "id": "l0-embeddings",
+      "level": 1,
+      "title": "Embeddings: learning meaning as coordinates",
+      "question": "How can a machine tell that 'doctor' and 'nurse' are neighbours?",
+      "can": "Explain vector similarity and pick an embedding model for a task.",
+      "jargon": [
+        "embedding",
+        "vector",
+        "dimension",
+        "cosine similarity",
+        "embedding model"
+      ],
+      "sources": [
+        {
+          "name": "Jay Alammar, The Illustrated Word2vec",
+          "url": "https://jalammar.github.io/illustrated-word2vec/"
+        },
+        {
+          "name": "MTEB embedding leaderboard",
+          "url": "https://huggingface.co/spaces/mteb/leaderboard"
+        },
+        {
+          "name": "Raschka, Build an LLM from Scratch, ch.2",
+          "url": "https://sebastianraschka.com/llms-from-scratch/"
+        },
+        {
+          "name": "Karpathy, Zero to Hero 3: makemore (MLP)",
+          "url": "https://www.youtube.com/watch?v=TCH_1BHY58I"
+        },
+        {
+          "name": "Bengio et al., A Neural Probabilistic Language Model",
+          "url": "https://www.jmlr.org/papers/volume3/bengio03a/bengio03a.pdf"
+        }
+      ],
+      "proof": [
+        "Raschka ch.2",
+        "Labonne fundamentals NLP",
+        "HF course ch.1",
+        "Huyen ch.6"
+      ],
+      "exercise": "Embed twenty sentences, compute cosine similarity, and find the pair the model thinks is closest.",
+      "figures": [
+        "grid: four words as short vectors",
+        "flow: text to embedding to nearest neighbour"
+      ],
+      "prereqs": [
+        "lm-neural-bigram"
+      ]
+    },
+    {
+      "id": "lm-mlp",
+      "level": 1,
+      "title": "An MLP language model: looking at more than one letter",
+      "question": "How does a model use several previous letters without its table exploding?",
+      "can": "Build an MLP language model with an embedding table and beat the bigram's loss on held-out data.",
+      "jargon": [
+        "context length",
+        "embedding table",
+        "hidden layer",
+        "validation loss",
+        "hyperparameter"
+      ],
+      "sources": [
+        {
+          "name": "Karpathy, Zero to Hero 3: makemore (MLP)",
+          "url": "https://www.youtube.com/watch?v=TCH_1BHY58I"
+        },
+        {
+          "name": "Bengio et al., A Neural Probabilistic Language Model",
+          "url": "https://www.jmlr.org/papers/volume3/bengio03a/bengio03a.pdf"
+        }
+      ],
+      "proof": [
+        "Karpathy Zero to Hero 3",
+        "Bengio 2003"
+      ],
+      "exercise": "Train a 3-letter-context MLP with 10-dimensional embeddings; acceptance: its validation loss is lower than the bigram's.",
+      "figures": [
+        "flow: 3 letters → 3 embeddings → concat → hidden → 27 probabilities"
+      ],
+      "prereqs": [
+        "l0-embeddings"
+      ]
+    },
+    {
+      "id": "lm-deep-nets",
+      "level": 1,
+      "title": "Why deep networks break: initialisation, activations, normalisation",
+      "question": "Why does stacking more layers often make training worse, and how do real models fix it?",
+      "can": "Diagnose dead and saturated activations from histograms, and fix them with good init and LayerNorm.",
+      "jargon": [
+        "initialisation",
+        "saturation",
+        "vanishing gradients",
+        "BatchNorm",
+        "LayerNorm",
+        "residual connection"
+      ],
+      "sources": [
+        {
+          "name": "Karpathy, Zero to Hero 4: activations, gradients, BatchNorm",
+          "url": "https://www.youtube.com/watch?v=P6sfmUTpUmc"
+        },
+        {
+          "name": "Ba et al., Layer Normalization",
+          "url": "https://arxiv.org/abs/1607.06450"
+        }
+      ],
+      "proof": [
+        "Karpathy Zero to Hero 4",
+        "CS336 lecture 3"
+      ],
+      "exercise": "Plot tanh activation histograms for a 5-layer net with naive init and with scaled init plus LayerNorm; acceptance: the saturated fraction drops below 5% after the fix.",
+      "figures": [
+        "histograms: activations piled at ±1 vs spread out"
+      ],
+      "prereqs": [
+        "lm-mlp"
+      ]
+    },
+    {
+      "id": "l0-tokens",
+      "level": 1,
       "title": "Tokens: how your text becomes numbers",
       "question": "Why does the model see 'strawberry' as pieces and miscount its letters?",
       "can": "Predict token counts, estimate cost, and debug tokenizer weirdness.",
@@ -119,246 +674,54 @@
         "grid: the same sentence under two tokenizers"
       ],
       "prereqs": [
-        "l0-what-is-an-llm"
+        "lm-bigram"
       ]
     },
     {
-      "id": "l0-embeddings",
-      "level": 0,
-      "title": "Embeddings: meaning as coordinates",
-      "question": "How can a machine tell that 'doctor' and 'nurse' are neighbours?",
-      "can": "Explain vector similarity and pick an embedding model for a task.",
+      "id": "lm-bpe",
+      "level": 1,
+      "title": "Build a BPE tokenizer yourself",
+      "question": "How do models choose their tokens in the first place?",
+      "can": "Train byte-pair encoding on your own text, encode and decode losslessly, and compare with tiktoken.",
       "jargon": [
-        "embedding",
-        "vector",
-        "dimension",
-        "cosine similarity",
-        "embedding model"
+        "byte-pair encoding (BPE)",
+        "merge",
+        "vocabulary",
+        "UTF-8 bytes",
+        "encode",
+        "decode"
       ],
       "sources": [
         {
-          "name": "Jay Alammar, The Illustrated Word2vec",
-          "url": "https://jalammar.github.io/illustrated-word2vec/"
+          "name": "Karpathy, Let's build the GPT Tokenizer",
+          "url": "https://www.youtube.com/watch?v=zduSFxRajkE"
         },
         {
-          "name": "MTEB embedding leaderboard",
-          "url": "https://huggingface.co/spaces/mteb/leaderboard"
+          "name": "Karpathy, minbpe repo",
+          "url": "https://github.com/karpathy/minbpe"
         },
         {
-          "name": "Raschka, Build an LLM from Scratch, ch.2",
-          "url": "https://sebastianraschka.com/llms-from-scratch/"
+          "name": "Sennrich et al., Neural Machine Translation of Rare Words with Subword Units",
+          "url": "https://arxiv.org/abs/1508.07909"
         }
       ],
       "proof": [
-        "Raschka ch.2",
-        "Labonne fundamentals NLP",
-        "HF course ch.1",
-        "Huyen ch.6"
+        "Karpathy tokenizer lecture",
+        "CS336 assignment 1",
+        "HF LLM course ch.6"
       ],
-      "exercise": "Embed twenty sentences, compute cosine similarity, and find the pair the model thinks is closest.",
+      "exercise": "Train 50 BPE merges on a short story; assert decode(encode(text)) == text for English, Hindi and emoji, and print your token count next to tiktoken's.",
       "figures": [
-        "grid: four words as short vectors",
-        "flow: text to embedding to nearest neighbour"
+        "flow: bytes → most common pair → merged token, repeated"
       ],
       "prereqs": [
         "l0-tokens"
-      ]
-    },
-    {
-      "id": "l0-context-window",
-      "level": 0,
-      "title": "The context window is your whole memory",
-      "question": "Where does the model keep what you told it two messages ago?",
-      "can": "Budget a prompt and explain why a long document gets ignored in the middle.",
-      "jargon": [
-        "context window",
-        "prompt",
-        "completion",
-        "truncation",
-        "lost in the middle"
-      ],
-      "sources": [
-        {
-          "name": "Liu et al., Lost in the Middle",
-          "url": "https://arxiv.org/abs/2307.03172"
-        },
-        {
-          "name": "Anthropic, long context tips",
-          "url": "https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/long-context-tips"
-        }
-      ],
-      "proof": [
-        "Huyen ch.5",
-        "Labonne engineer track",
-        "CS336 lecture 10"
-      ],
-      "exercise": "Put a fact at the start, middle, and end of a 50k token document and ask for it three times.",
-      "figures": [
-        "grid: a long prompt with the middle greyed out",
-        "flow: what gets dropped when you overflow"
-      ],
-      "prereqs": [
-        "l0-tokens"
-      ]
-    },
-    {
-      "id": "l0-sampling",
-      "level": 0,
-      "title": "Temperature, top-p, and why answers vary",
-      "question": "Why does the same prompt give a different answer each time?",
-      "can": "Choose decoding settings deliberately instead of copying defaults.",
-      "jargon": [
-        "sampling",
-        "greedy decoding",
-        "temperature",
-        "top-k",
-        "top-p",
-        "beam search",
-        "seed"
-      ],
-      "sources": [
-        {
-          "name": "Labonne, Decoding Strategies in LLMs",
-          "url": "https://mlabonne.github.io/blog/posts/2022-06-07-Decoding_strategies.html"
-        },
-        {
-          "name": "Huyen, AI Engineering, ch.2 sampling",
-          "url": "https://github.com/chiphuyen/aie-book"
-        }
-      ],
-      "proof": [
-        "Huyen ch.2",
-        "Labonne scientist track",
-        "Raschka ch.5",
-        "CS336 lecture 10"
-      ],
-      "exercise": "Generate the same completion at temperature 0, 0.7, and 1.4, ten times each, and count unique outputs.",
-      "figures": [
-        "grid: the same distribution at temperature 0.2 and 1.5",
-        "flow: logits to probabilities to a pick"
-      ],
-      "prereqs": [
-        "l0-what-is-an-llm"
-      ]
-    },
-    {
-      "id": "l0-api-surface",
-      "level": 0,
-      "title": "The API surface: messages, roles, streaming",
-      "question": "What is actually sent over the wire when you call a chat model?",
-      "can": "Read any provider's API docs and map it to the same underlying request.",
-      "jargon": [
-        "system prompt",
-        "role",
-        "message",
-        "streaming",
-        "stop sequence",
-        "max tokens",
-        "tool schema"
-      ],
-      "sources": [
-        {
-          "name": "OpenAI Cookbook",
-          "url": "https://cookbook.openai.com/"
-        },
-        {
-          "name": "Anthropic Messages API",
-          "url": "https://docs.anthropic.com/en/api/messages"
-        }
-      ],
-      "proof": [
-        "Huyen ch.1 and ch.5",
-        "Labonne engineer track",
-        "HF course ch.1"
-      ],
-      "exercise": "Send one request with curl, read the raw streamed chunks, and reassemble the answer yourself.",
-      "figures": [
-        "stack: the request body, field by field",
-        "flow: request to stream of tokens"
-      ],
-      "prereqs": [
-        "l0-what-is-an-llm"
-      ]
-    },
-    {
-      "id": "l0-cost-latency",
-      "level": 0,
-      "title": "What a call costs and why it feels slow",
-      "question": "Why is the first word slow but the rest fast?",
-      "can": "Estimate cost and latency for a feature before you build it.",
-      "jargon": [
-        "prefill",
-        "decode",
-        "time to first token",
-        "tokens per second",
-        "input and output pricing"
-      ],
-      "sources": [
-        {
-          "name": "Anyscale, continuous batching for LLM inference",
-          "url": "https://www.anyscale.com/blog/continuous-batching-llm-inference"
-        },
-        {
-          "name": "Huyen, AI Engineering, ch.9",
-          "url": "https://github.com/chiphuyen/aie-book"
-        }
-      ],
-      "proof": [
-        "Huyen ch.9",
-        "CS336 lecture 10",
-        "Labonne engineer track"
-      ],
-      "exercise": "Measure time to first token and tokens per second for a short and a 20k token prompt.",
-      "figures": [
-        "flow: prefill then decode, with a clock on each",
-        "grid: cost per feature at three volumes"
-      ],
-      "prereqs": [
-        "l0-api-surface",
-        "l0-tokens"
-      ]
-    },
-    {
-      "id": "l0-hallucination",
-      "level": 0,
-      "title": "Why models make things up",
-      "question": "Why does a model invent a citation with total confidence?",
-      "can": "Tell apart the failure modes, and pick the fix that matches each one.",
-      "jargon": [
-        "hallucination",
-        "grounding",
-        "closed book",
-        "calibration",
-        "confabulation"
-      ],
-      "sources": [
-        {
-          "name": "Lilian Weng, Extrinsic Hallucinations in LLMs",
-          "url": "https://lilianweng.github.io/posts/2024-07-07-hallucination/"
-        },
-        {
-          "name": "Huyen, AI Engineering, ch.3",
-          "url": "https://github.com/chiphuyen/aie-book"
-        }
-      ],
-      "proof": [
-        "Huyen ch.3",
-        "Labonne engineer track",
-        "HF course ch.1"
-      ],
-      "exercise": "Ask for five citations on a niche topic and check every one. Log which parts were invented.",
-      "figures": [
-        "flow: a confident wrong answer, step by step",
-        "stack: three causes and the fix for each"
-      ],
-      "prereqs": [
-        "l0-sampling"
       ]
     },
     {
       "id": "l1-attention",
       "level": 1,
-      "title": "Attention: how a token looks at other tokens",
+      "title": "Attention by hand: how a token looks at other tokens",
       "question": "How does the model know which earlier word a pronoun refers to?",
       "can": "Explain queries, keys, values, and modern KV-efficient variants (GQA, MLA, sliding window, and hybrid linear attention) without hand waving.",
       "jargon": [
@@ -387,6 +750,14 @@
         {
           "name": "Raschka, Build an LLM from Scratch, ch.3",
           "url": "https://sebastianraschka.com/llms-from-scratch/"
+        },
+        {
+          "name": "3Blue1Brown, Attention in transformers, step by step",
+          "url": "https://www.3blue1brown.com/lessons/attention"
+        },
+        {
+          "name": "Karpathy, Let's build GPT from scratch",
+          "url": "https://www.youtube.com/watch?v=kCc8FmEb1nY"
         }
       ],
       "proof": [
@@ -403,7 +774,45 @@
         "flow: one token's query against every key"
       ],
       "prereqs": [
-        "l0-embeddings"
+        "lm-mlp",
+        "lm-bpe"
+      ]
+    },
+    {
+      "id": "l1-position",
+      "level": 1,
+      "title": "How the model knows word order",
+      "question": "Attention sees a bag of tokens, so where does order come from?",
+      "can": "Explain positional encoding and why RoPE shows up in every modern model.",
+      "jargon": [
+        "positional encoding",
+        "absolute position",
+        "relative position",
+        "RoPE",
+        "context extension"
+      ],
+      "sources": [
+        {
+          "name": "Su et al., RoFormer (RoPE)",
+          "url": "https://arxiv.org/abs/2104.09864"
+        },
+        {
+          "name": "Raschka, Build an LLM from Scratch, ch.2 and ch.4",
+          "url": "https://sebastianraschka.com/llms-from-scratch/"
+        }
+      ],
+      "proof": [
+        "CS336 lecture 3",
+        "Raschka ch.2",
+        "Labonne scientist track"
+      ],
+      "exercise": "Shuffle the words of a sentence and compare the model's loss on both orders.",
+      "figures": [
+        "grid: the same tokens shuffled, identical without position",
+        "flow: where position is injected"
+      ],
+      "prereqs": [
+        "l1-attention"
       ]
     },
     {
@@ -445,90 +854,97 @@
         "flow: one vector through one block"
       ],
       "prereqs": [
-        "l1-attention"
+        "l1-attention",
+        "lm-deep-nets",
+        "l1-position"
       ]
     },
     {
-      "id": "l1-position",
+      "id": "lm-tiny-gpt",
       "level": 1,
-      "title": "How the model knows word order",
-      "question": "Attention sees a bag of tokens, so where does order come from?",
-      "can": "Explain positional encoding and why RoPE shows up in every modern model.",
+      "title": "Train your own tiny GPT",
+      "question": "Can you train a working GPT yourself, on a laptop, and watch it learn to write?",
+      "can": "Assemble a full GPT, train it on a small text, and read its samples improve as the loss falls.",
       "jargon": [
-        "positional encoding",
-        "absolute position",
-        "relative position",
-        "RoPE",
-        "context extension"
+        "GPT",
+        "decoder-only",
+        "causal mask",
+        "pretraining",
+        "checkpoint",
+        "generate"
       ],
       "sources": [
         {
-          "name": "Su et al., RoFormer (RoPE)",
-          "url": "https://arxiv.org/abs/2104.09864"
+          "name": "Karpathy, Let's build GPT from scratch",
+          "url": "https://www.youtube.com/watch?v=kCc8FmEb1nY"
         },
         {
-          "name": "Raschka, Build an LLM from Scratch, ch.2 and ch.4",
-          "url": "https://sebastianraschka.com/llms-from-scratch/"
+          "name": "Karpathy, nanoGPT repo",
+          "url": "https://github.com/karpathy/nanoGPT"
+        },
+        {
+          "name": "Raschka, Build an LLM from Scratch (code)",
+          "url": "https://github.com/rasbt/LLMs-from-scratch"
         }
       ],
       "proof": [
-        "CS336 lecture 3",
-        "Raschka ch.2",
-        "Labonne scientist track"
+        "Karpathy Zero to Hero 7",
+        "Raschka ch.4-5",
+        "CS336 assignment 1"
       ],
-      "exercise": "Shuffle the words of a sentence and compare the model's loss on both orders.",
+      "exercise": "Train a character-level GPT of about 1M parameters on a public-domain text (CPU or free Colab GPU); acceptance: validation loss is below your bigram baseline, and you save samples from step 0 and the last step.",
       "figures": [
-        "grid: the same tokens shuffled, identical without position",
-        "flow: where position is injected"
+        "stack: tokens → embeddings → N blocks → logits",
+        "before/after: gibberish at step 0 vs words at the end"
       ],
       "prereqs": [
-        "l1-attention"
+        "l1-transformer-block"
       ]
     },
     {
-      "id": "l1-training-loop",
+      "id": "l0-sampling",
       "level": 1,
-      "title": "What training actually changes",
-      "question": "What does 'the model learned' mean in terms of arithmetic?",
-      "can": "Explain loss, gradients, and one optimiser step in plain words.",
+      "title": "Sampling: temperature, top-p, and why answers vary",
+      "question": "Why does the same prompt give a different answer each time?",
+      "can": "Choose decoding settings deliberately instead of copying defaults.",
       "jargon": [
-        "loss function",
-        "cross entropy",
-        "gradient",
-        "backpropagation",
-        "learning rate",
-        "epoch",
-        "batch"
+        "sampling",
+        "greedy decoding",
+        "temperature",
+        "top-k",
+        "top-p",
+        "beam search",
+        "seed"
       ],
       "sources": [
         {
-          "name": "Karpathy, micrograd: intro to backpropagation",
-          "url": "https://www.youtube.com/watch?v=VMj-3S1tku0"
+          "name": "Labonne, Decoding Strategies in LLMs",
+          "url": "https://mlabonne.github.io/blog/posts/2022-06-07-Decoding_strategies.html"
         },
         {
-          "name": "Karpathy, Neural Networks Zero to Hero",
-          "url": "https://karpathy.ai/zero-to-hero.html"
+          "name": "Huyen, AI Engineering, ch.2 sampling",
+          "url": "https://github.com/chiphuyen/aie-book"
         }
       ],
       "proof": [
-        "Karpathy zero to hero 1 and 2",
+        "Huyen ch.2",
+        "Labonne scientist track",
         "Raschka ch.5",
-        "CS336 assignment 1",
-        "Labonne fundamentals"
+        "CS336 lecture 10"
       ],
-      "exercise": "Train a bigram character model on one text file and watch loss fall. Under 50 lines.",
+      "exercise": "Generate the same completion at temperature 0, 0.7, and 1.4, ten times each, and count unique outputs.",
       "figures": [
-        "flow: forward pass, loss, backward pass, update",
-        "grid: one weight before and after a step"
+        "grid: the same distribution at temperature 0.2 and 1.5",
+        "flow: logits to probabilities to a pick"
       ],
       "prereqs": [
-        "l0-what-is-an-llm"
+        "lm-tiny-gpt"
       ]
     },
     {
       "id": "l1-training-stages",
-      "level": 1,
-      "title": "Pretraining, mid-training, fine-tuning, alignment: four distinct stages",
+      "level": 2,
+      "title": "From base model to assistant: the training stages",
       "question": "Which stage made the model helpful, and which one made it fluent?",
       "can": "Place any model behaviour in the stage that produced it — pretraining, mid-training (annealing & long-context), SFT, or preference/RL post-training.",
       "jargon": [
@@ -550,6 +966,10 @@
         {
           "name": "Huyen, AI Engineering, ch.2 post-training",
           "url": "https://github.com/chiphuyen/aie-book"
+        },
+        {
+          "name": "Karpathy, Deep Dive into LLMs like ChatGPT",
+          "url": "https://www.youtube.com/watch?v=7xTGNNLPyMI"
         }
       ],
       "proof": [
@@ -565,125 +985,350 @@
         "stack: what each stage buys you"
       ],
       "prereqs": [
-        "l1-training-loop"
+        "lm-tiny-gpt"
       ]
     },
     {
-      "id": "l1-kv-cache",
-      "level": 1,
-      "title": "The KV cache, or why the second token is cheap",
-      "question": "Does the model reread your whole prompt for every new word?",
-      "can": "Explain the memory-for-compute trade that makes generation usable.",
+      "id": "arch-modern",
+      "level": 2,
+      "title": "Inside a 2026 open model: what changed since GPT-2",
+      "question": "What is actually different inside today's open models compared with the GPT you built?",
+      "can": "Read a real model's config and point to each modern part: RMSNorm, SwiGLU, RoPE, grouped-query attention, MoE.",
       "jargon": [
-        "KV cache",
-        "prefill",
-        "decode step",
-        "cache eviction",
-        "memory bandwidth"
+        "RMSNorm",
+        "SwiGLU",
+        "RoPE",
+        "grouped-query attention",
+        "sliding-window attention",
+        "config.json"
       ],
       "sources": [
         {
-          "name": "Kwon et al., PagedAttention and vLLM",
-          "url": "https://arxiv.org/abs/2309.06180"
+          "name": "Raschka, The Big LLM Architecture Comparison",
+          "url": "https://magazine.sebastianraschka.com/p/the-big-llm-architecture-comparison"
         },
         {
-          "name": "Lilian Weng, Large Transformer Model Inference Optimization",
-          "url": "https://lilianweng.github.io/posts/2023-01-10-inference-optimization/"
+          "name": "Raschka, LLMs-from-scratch: Qwen3 from scratch",
+          "url": "https://github.com/rasbt/LLMs-from-scratch/tree/main/ch05/11_qwen3"
         }
       ],
       "proof": [
-        "CS336 lecture 10",
-        "Huyen ch.9",
-        "Labonne engineer track"
+        "CS336 lecture 3",
+        "Raschka bonus chapters"
       ],
-      "exercise": "Compute the KV cache size in gigabytes for a 7B model at 8k context. Then at 128k.",
+      "exercise": "Download the config.json of a small open model from Hugging Face (no weights needed) and print, from the file itself, its layer count, hidden size, head counts, norm type and vocabulary size.",
       "figures": [
-        "grid: the cache growing one column per token",
-        "flow: with cache against without"
+        "side by side: GPT-2 block vs a 2026 block, changed parts highlighted"
       ],
       "prereqs": [
-        "l1-attention",
-        "l0-cost-latency"
+        "l1-training-stages"
       ]
     },
     {
-      "id": "l1-logits",
-      "level": 1,
-      "title": "Logits, logprobs, and getting structure out",
-      "question": "Can you make the model return JSON that always parses?",
-      "can": "Use logprobs for confidence and constrained decoding for shape.",
+      "id": "l5-moe",
+      "level": 2,
+      "title": "Mixture of experts: paying for part of the model",
+      "question": "How does a 400B model run at the cost of a 40B one?",
+      "can": "Explain routing, capacity, and the load balancing problem.",
       "jargon": [
-        "logit",
-        "softmax",
-        "log probability",
-        "constrained decoding",
-        "grammar",
-        "structured output"
+        "mixture of experts",
+        "router",
+        "expert",
+        "sparse activation",
+        "load balancing",
+        "capacity factor"
       ],
       "sources": [
         {
-          "name": "OpenAI, structured outputs guide",
-          "url": "https://platform.openai.com/docs/guides/structured-outputs"
+          "name": "Fedus et al., Switch Transformer",
+          "url": "https://arxiv.org/abs/2101.03961"
         },
         {
-          "name": "Huyen, AI Engineering, ch.2 structured outputs",
+          "name": "Hugging Face, Mixture of Experts explained",
+          "url": "https://huggingface.co/blog/moe"
+        }
+      ],
+      "proof": [
+        "CS336 lecture 4",
+        "HF MoE guide",
+        "Labonne scientist track 8"
+      ],
+      "exercise": "Trace one token through an open MoE checkpoint and log which experts fired.",
+      "figures": [
+        "tree: router sending tokens to two of eight experts",
+        "grid: active parameters against total"
+      ],
+      "prereqs": [
+        "arch-modern"
+      ]
+    },
+    {
+      "id": "l3-sft",
+      "level": 2,
+      "title": "Supervised fine-tuning: teaching your model to chat",
+      "question": "What does fine-tuning actually teach, and what can it never teach?",
+      "can": "Build an instruction dataset and run SFT without fooling yourself.",
+      "jargon": [
+        "supervised fine-tuning",
+        "instruction tuning",
+        "chat template",
+        "loss masking",
+        "catastrophic forgetting"
+      ],
+      "sources": [
+        {
+          "name": "Raschka, Build an LLM from Scratch, ch.7",
+          "url": "https://sebastianraschka.com/llms-from-scratch/"
+        },
+        {
+          "name": "Hugging Face LLM Course, chapter 11",
+          "url": "https://huggingface.co/learn/llm-course/chapter11/1"
+        }
+      ],
+      "proof": [
+        "CS336 lecture 15",
+        "Raschka ch.6 and ch.7",
+        "HF course ch.11",
+        "Labonne scientist track 4"
+      ],
+      "exercise": "Fine-tune a small model on 200 examples of your own output format. Measure format compliance before and after.",
+      "figures": [
+        "flow: pairs of prompt and answer into a training loop",
+        "grid: which tokens the loss sees"
+      ],
+      "prereqs": [
+        "l1-training-stages"
+      ]
+    },
+    {
+      "id": "l3-rlhf",
+      "level": 2,
+      "title": "RLHF: training on human preference",
+      "question": "How do you train a model on 'this answer is nicer' with no correct answer?",
+      "can": "Explain the reward model and the RL loop, and where each one leaks.",
+      "jargon": [
+        "reinforcement learning from human feedback",
+        "reward model",
+        "preference pair",
+        "policy",
+        "PPO",
+        "KL penalty"
+      ],
+      "sources": [
+        {
+          "name": "Ouyang et al., InstructGPT",
+          "url": "https://arxiv.org/abs/2203.02155"
+        },
+        {
+          "name": "Hugging Face, Illustrating RLHF",
+          "url": "https://huggingface.co/blog/rlhf"
+        }
+      ],
+      "proof": [
+        "CS336 lectures 15 to 17",
+        "Huyen ch.2",
+        "Labonne scientist track 5",
+        "HF course ch.12"
+      ],
+      "exercise": "Hand label 30 preference pairs from your own product and note how often you disagree with yourself.",
+      "figures": [
+        "flow: preferences to reward model to policy update",
+        "stack: the three models involved"
+      ],
+      "prereqs": [
+        "l3-sft"
+      ]
+    },
+    {
+      "id": "l3-dpo",
+      "level": 2,
+      "title": "DPO and the simpler descendants of RLHF",
+      "question": "Can you skip the reward model and train on preferences directly?",
+      "can": "Choose between DPO and full RL, and read a preference tuning config.",
+      "jargon": [
+        "direct preference optimisation",
+        "chosen and rejected",
+        "reference model",
+        "beta",
+        "ORPO"
+      ],
+      "sources": [
+        {
+          "name": "Rafailov et al., Direct Preference Optimization",
+          "url": "https://arxiv.org/abs/2305.18290"
+        },
+        {
+          "name": "Hugging Face TRL, DPO trainer",
+          "url": "https://huggingface.co/docs/trl/dpo_trainer"
+        }
+      ],
+      "proof": [
+        "CS336 assignment 5",
+        "Labonne scientist track 5",
+        "HF course ch.12"
+      ],
+      "exercise": "Run DPO on 200 preference pairs and check whether responses got better or just longer.",
+      "figures": [
+        "flow: RLHF pipeline against DPO pipeline",
+        "grid: what each stage costs you"
+      ],
+      "prereqs": [
+        "l3-rlhf"
+      ]
+    },
+    {
+      "id": "l3-rlvr-grpo",
+      "level": 2,
+      "title": "RLVR & GRPO: training models with verifiable rewards",
+      "question": "How did models learn to reason, backtrack, and self-correct without human-labeled step-by-step traces?",
+      "can": "Explain Group Relative Policy Optimization (GRPO) and build a verifiable reward loop on math or unit-tested code.",
+      "jargon": [
+        "RLVR",
+        "GRPO",
+        "verifiable reward",
+        "group advantage",
+        "KL penalty"
+      ],
+      "sources": [
+        {
+          "name": "DeepSeek-R1 Technical Report",
+          "url": "https://arxiv.org/abs/2501.12948"
+        },
+        {
+          "name": "Shao et al., DeepSeekMath (GRPO)",
+          "url": "https://arxiv.org/abs/2402.03300"
+        }
+      ],
+      "proof": [
+        "2025-2026 post-training standard"
+      ],
+      "exercise": "Implement the GRPO group-normalized advantage formula in 25 lines of Python over 8 candidate rollouts scored by unit tests.",
+      "figures": [
+        "flow: prompt to K rollouts to unit-test verifier to group advantage update"
+      ],
+      "prereqs": [
+        "l3-dpo"
+      ]
+    },
+    {
+      "id": "l5-reasoning",
+      "level": 2,
+      "title": "Reasoning models and thinking longer at test time",
+      "question": "What changed when models started thinking before answering?",
+      "can": "Explain test-time compute, RLVR reasoning training, and how mechanistic interpretability (sparse autoencoders & circuits) peeks inside model reasoning.",
+      "jargon": [
+        "test time compute",
+        "chain of thought",
+        "reasoning tokens",
+        "verifier",
+        "RL with verifiable rewards",
+        "budget forcing",
+        "mechanistic interpretability (SAEs & circuit tracing)"
+      ],
+      "sources": [
+        {
+          "name": "DeepSeek-AI, DeepSeek-R1",
+          "url": "https://arxiv.org/abs/2501.12948"
+        },
+        {
+          "name": "Muennighoff et al., s1: simple test-time scaling",
+          "url": "https://arxiv.org/abs/2501.19393"
+        }
+      ],
+      "proof": [
+        "CS336 lectures 16 and 17",
+        "CS336 assignment 5",
+        "Huyen ch.2",
+        "Labonne scientist track 8",
+        "Anthropic circuit tracing"
+      ],
+      "exercise": "Run one hard task with and without reasoning mode. Compare accuracy, latency, and cost per solve.",
+      "figures": [
+        "flow: question, hidden reasoning, answer",
+        "grid: accuracy against thinking tokens"
+      ],
+      "prereqs": [
+        "l3-rlvr-grpo"
+      ]
+    },
+    {
+      "id": "l3-reward-hacking",
+      "level": 2,
+      "title": "Reward hacking: when the metric becomes the target",
+      "question": "Why does a model with a perfect score produce useless output?",
+      "can": "Design metrics that resist gaming, and spot gaming when it starts.",
+      "jargon": [
+        "reward hacking",
+        "proxy metric",
+        "Goodhart's law",
+        "specification gaming",
+        "reward tampering"
+      ],
+      "sources": [
+        {
+          "name": "Lilian Weng, Reward Hacking in Reinforcement Learning",
+          "url": "https://lilianweng.github.io/posts/2024-11-28-reward-hacking/"
+        },
+        {
+          "name": "Amodei et al., Concrete Problems in AI Safety",
+          "url": "https://arxiv.org/abs/1606.06565"
+        }
+      ],
+      "proof": [
+        "CS336 lecture 16",
+        "Huyen ch.3",
+        "Labonne scientist track 5"
+      ],
+      "exercise": "Write a scoring function for one feature, then spend 20 minutes trying to cheat it. You will succeed.",
+      "figures": [
+        "flow: the loop with human intent missing",
+        "grid: proxy score rising while real quality falls"
+      ],
+      "prereqs": [
+        "l3-rlvr-grpo"
+      ]
+    },
+    {
+      "id": "l0-hallucination",
+      "level": 2,
+      "title": "Why models make things up",
+      "question": "Why does a model invent a citation with total confidence?",
+      "can": "Tell apart the failure modes, and pick the fix that matches each one.",
+      "jargon": [
+        "hallucination",
+        "grounding",
+        "closed book",
+        "calibration",
+        "confabulation"
+      ],
+      "sources": [
+        {
+          "name": "Lilian Weng, Extrinsic Hallucinations in LLMs",
+          "url": "https://lilianweng.github.io/posts/2024-07-07-hallucination/"
+        },
+        {
+          "name": "Huyen, AI Engineering, ch.3",
           "url": "https://github.com/chiphuyen/aie-book"
         }
       ],
       "proof": [
-        "Huyen ch.2",
+        "Huyen ch.3",
         "Labonne engineer track",
         "HF course ch.1"
       ],
-      "exercise": "Request the same JSON with a plain prompt and with a schema. Measure the parse failure rate over 100 calls.",
+      "exercise": "Ask for five citations on a niche topic and check every one. Log which parts were invented.",
       "figures": [
-        "flow: logits, mask, softmax, pick",
-        "grid: allowed and blocked tokens at one step"
+        "flow: a confident wrong answer, step by step",
+        "stack: three causes and the fix for each"
       ],
       "prereqs": [
+        "l3-sft",
         "l0-sampling"
       ]
     },
     {
-      "id": "l1-tokenizer-traps",
-      "level": 1,
-      "title": "Tokenizer traps that break real features",
-      "question": "Why does your feature cost triple for Hindi and break on numbers?",
-      "can": "Spot tokenizer-caused bugs instead of blaming the model.",
-      "jargon": [
-        "token fertility",
-        "byte fallback",
-        "vocabulary coverage",
-        "digit splitting",
-        "glitch token"
-      ],
-      "sources": [
-        {
-          "name": "Karpathy, Let's build the GPT Tokenizer",
-          "url": "https://www.youtube.com/watch?v=zduSFxRajkE"
-        },
-        {
-          "name": "Hugging Face LLM Course, chapter 6",
-          "url": "https://huggingface.co/learn/llm-course/chapter6/1"
-        }
-      ],
-      "proof": [
-        "CS336 lecture 1",
-        "HF course ch.6",
-        "Raschka ch.2"
-      ],
-      "exercise": "Compare tokens per character for English, Hindi, and JSON. Turn the ratio into a cost multiplier.",
-      "figures": [
-        "grid: tokens per word across four languages",
-        "flow: an arithmetic prompt split badly"
-      ],
-      "prereqs": [
-        "l0-tokens"
-      ]
-    },
-    {
       "id": "l1-multimodal",
-      "level": 1,
+      "level": 2,
       "title": "Vision & audio tokens: how models see and hear",
       "question": "How does a text transformer process a screenshot or a spoken sentence natively?",
       "can": "Explain patch embeddings (ViT/SigLIP), audio codecs, multimodal token budgets, and how Diffusion Transformers / flow matching generate images and video.",
@@ -720,8 +1365,199 @@
       ]
     },
     {
+      "id": "l0-api-surface",
+      "level": 3,
+      "title": "The API surface: messages, roles, streaming",
+      "question": "What is actually sent over the wire when you call a chat model?",
+      "can": "Read any provider's API docs and map it to the same underlying request.",
+      "jargon": [
+        "system prompt",
+        "role",
+        "message",
+        "streaming",
+        "stop sequence",
+        "max tokens",
+        "tool schema"
+      ],
+      "sources": [
+        {
+          "name": "OpenAI Cookbook",
+          "url": "https://cookbook.openai.com/"
+        },
+        {
+          "name": "Anthropic Messages API",
+          "url": "https://docs.anthropic.com/en/api/messages"
+        }
+      ],
+      "proof": [
+        "Huyen ch.1 and ch.5",
+        "Labonne engineer track",
+        "HF course ch.1"
+      ],
+      "exercise": "Send one request with curl, read the raw streamed chunks, and reassemble the answer yourself.",
+      "figures": [
+        "stack: the request body, field by field",
+        "flow: request to stream of tokens"
+      ],
+      "prereqs": [
+        "l0-what-is-an-llm"
+      ]
+    },
+    {
+      "id": "l0-context-window",
+      "level": 3,
+      "title": "The context window is your whole memory",
+      "question": "Where does the model keep what you told it two messages ago?",
+      "can": "Budget a prompt and explain why a long document gets ignored in the middle.",
+      "jargon": [
+        "context window",
+        "prompt",
+        "completion",
+        "truncation",
+        "lost in the middle"
+      ],
+      "sources": [
+        {
+          "name": "Liu et al., Lost in the Middle",
+          "url": "https://arxiv.org/abs/2307.03172"
+        },
+        {
+          "name": "Anthropic, long context tips",
+          "url": "https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/long-context-tips"
+        }
+      ],
+      "proof": [
+        "Huyen ch.5",
+        "Labonne engineer track",
+        "CS336 lecture 10"
+      ],
+      "exercise": "Put a fact at the start, middle, and end of a 50k token document and ask for it three times.",
+      "figures": [
+        "grid: a long prompt with the middle greyed out",
+        "flow: what gets dropped when you overflow"
+      ],
+      "prereqs": [
+        "l0-tokens",
+        "l0-api-surface"
+      ]
+    },
+    {
+      "id": "l0-cost-latency",
+      "level": 3,
+      "title": "What a call costs and why it feels slow",
+      "question": "Why is the first word slow but the rest fast?",
+      "can": "Estimate cost and latency for a feature before you build it.",
+      "jargon": [
+        "prefill",
+        "decode",
+        "time to first token",
+        "tokens per second",
+        "input and output pricing"
+      ],
+      "sources": [
+        {
+          "name": "Anyscale, continuous batching for LLM inference",
+          "url": "https://www.anyscale.com/blog/continuous-batching-llm-inference"
+        },
+        {
+          "name": "Huyen, AI Engineering, ch.9",
+          "url": "https://github.com/chiphuyen/aie-book"
+        }
+      ],
+      "proof": [
+        "Huyen ch.9",
+        "CS336 lecture 10",
+        "Labonne engineer track"
+      ],
+      "exercise": "Measure time to first token and tokens per second for a short and a 20k token prompt.",
+      "figures": [
+        "flow: prefill then decode, with a clock on each",
+        "grid: cost per feature at three volumes"
+      ],
+      "prereqs": [
+        "l0-api-surface",
+        "l0-tokens"
+      ]
+    },
+    {
+      "id": "l1-logits",
+      "level": 3,
+      "title": "Logits, logprobs, and getting structure out",
+      "question": "Can you make the model return JSON that always parses?",
+      "can": "Use logprobs for confidence and constrained decoding for shape.",
+      "jargon": [
+        "logit",
+        "softmax",
+        "log probability",
+        "constrained decoding",
+        "grammar",
+        "structured output"
+      ],
+      "sources": [
+        {
+          "name": "OpenAI, structured outputs guide",
+          "url": "https://platform.openai.com/docs/guides/structured-outputs"
+        },
+        {
+          "name": "Huyen, AI Engineering, ch.2 structured outputs",
+          "url": "https://github.com/chiphuyen/aie-book"
+        }
+      ],
+      "proof": [
+        "Huyen ch.2",
+        "Labonne engineer track",
+        "HF course ch.1"
+      ],
+      "exercise": "Request the same JSON with a plain prompt and with a schema. Measure the parse failure rate over 100 calls.",
+      "figures": [
+        "flow: logits, mask, softmax, pick",
+        "grid: allowed and blocked tokens at one step"
+      ],
+      "prereqs": [
+        "l0-sampling",
+        "l0-api-surface"
+      ]
+    },
+    {
+      "id": "l1-tokenizer-traps",
+      "level": 3,
+      "title": "Tokenizer traps that break real features",
+      "question": "Why does your feature cost triple for Hindi and break on numbers?",
+      "can": "Spot tokenizer-caused bugs instead of blaming the model.",
+      "jargon": [
+        "token fertility",
+        "byte fallback",
+        "vocabulary coverage",
+        "digit splitting",
+        "glitch token"
+      ],
+      "sources": [
+        {
+          "name": "Karpathy, Let's build the GPT Tokenizer",
+          "url": "https://www.youtube.com/watch?v=zduSFxRajkE"
+        },
+        {
+          "name": "Hugging Face LLM Course, chapter 6",
+          "url": "https://huggingface.co/learn/llm-course/chapter6/1"
+        }
+      ],
+      "proof": [
+        "CS336 lecture 1",
+        "HF course ch.6",
+        "Raschka ch.2"
+      ],
+      "exercise": "Compare tokens per character for English, Hindi, and JSON. Turn the ratio into a cost multiplier.",
+      "figures": [
+        "grid: tokens per word across four languages",
+        "flow: an arithmetic prompt split badly"
+      ],
+      "prereqs": [
+        "lm-bpe"
+      ]
+    },
+    {
       "id": "l2-prompting",
-      "level": 2,
+      "level": 3,
       "title": "Prompting that survives production",
       "question": "Why does a prompt that worked in the playground fail on real users?",
       "can": "Write prompts with structure, examples, and defences against drift.",
@@ -763,7 +1599,7 @@
     },
     {
       "id": "l2-evals-method",
-      "level": 2,
+      "level": 3,
       "title": "How to evaluate something with no right answer",
       "question": "The output is a paragraph, so what exactly do you measure?",
       "can": "Pick a metric that moves when quality moves — from LLM-as-a-judge rubrics to agentic pass@k and trajectory evals — and know each blind spot.",
@@ -810,7 +1646,7 @@
     },
     {
       "id": "l2-your-evals",
-      "level": 2,
+      "level": 3,
       "title": "Building the eval set for your own feature",
       "question": "How do you know a prompt change made things better, not just different?",
       "can": "Build a small labelled set and run it on every change.",
@@ -851,7 +1687,7 @@
     },
     {
       "id": "l2-rag",
-      "level": 2,
+      "level": 3,
       "title": "Retrieval augmented generation, the honest version",
       "question": "How do you make a model answer from your documents, not its memory?",
       "can": "Build a retrieval pipeline and explain where it usually fails.",
@@ -890,7 +1726,7 @@
     },
     {
       "id": "l2-chunking",
-      "level": 2,
+      "level": 3,
       "title": "Chunking and vector search, where RAG actually breaks",
       "question": "Why did retrieval return the wrong paragraph of the right document?",
       "can": "Choose chunk size and search strategy from evidence, not folklore.",
@@ -927,7 +1763,7 @@
     },
     {
       "id": "l2-reranking",
-      "level": 2,
+      "level": 3,
       "title": "Reranking and hybrid retrieval",
       "question": "Embeddings return plausible chunks, so how do you get the right one on top?",
       "can": "Add keyword search and a reranker, and know what each fixes.",
@@ -965,7 +1801,7 @@
     },
     {
       "id": "l2-tools",
-      "level": 2,
+      "level": 3,
       "title": "Tool calling, MCP & sandboxed execution",
       "question": "How does a text model end up running your function?",
       "can": "Design tool schemas and handle the model getting arguments wrong.",
@@ -1006,7 +1842,7 @@
     },
     {
       "id": "l2-agents",
-      "level": 2,
+      "level": 3,
       "title": "Agents, and when a loop is the wrong answer",
       "question": "When is an agent better than a well-written single call?",
       "can": "Pick between a workflow and an agent, and cap the damage either way.",
@@ -1050,7 +1886,7 @@
     },
     {
       "id": "l2-context-engineering",
-      "level": 2,
+      "level": 3,
       "title": "Context engineering: memory, compaction & harness design",
       "question": "Why do two agents using the exact same model perform worlds apart on long tasks?",
       "can": "Design agent context harnesses with prefix caching, tool-result pruning, compaction, and subagent isolation.",
@@ -1084,8 +1920,46 @@
       ]
     },
     {
-      "id": "l3-adapt-decision",
+      "id": "l4-security",
       "level": 3,
+      "title": "Prompt injection and the security model you do not have",
+      "question": "What happens when the document your agent reads contains instructions?",
+      "can": "Threat model an LLM feature and stop treating prompts as a boundary.",
+      "jargon": [
+        "prompt injection",
+        "indirect injection",
+        "jailbreak",
+        "data exfiltration",
+        "lethal trifecta",
+        "sandboxing"
+      ],
+      "sources": [
+        {
+          "name": "Simon Willison, prompt injection series",
+          "url": "https://simonwillison.net/series/prompt-injection/"
+        },
+        {
+          "name": "OWASP Top 10 for LLM Applications",
+          "url": "https://owasp.org/www-project-top-10-for-large-language-model-applications/"
+        }
+      ],
+      "proof": [
+        "Labonne engineer track 8",
+        "Huyen ch.5 and ch.10",
+        "Applied LLMs field guide"
+      ],
+      "exercise": "Hide an instruction in a document your own agent reads. Time how long it takes to obey.",
+      "figures": [
+        "flow: a poisoned document reaching a tool call",
+        "stack: trust boundaries that do not exist"
+      ],
+      "prereqs": [
+        "l2-agents"
+      ]
+    },
+    {
+      "id": "l3-adapt-decision",
+      "level": 4,
       "title": "Prompt, retrieve, or fine-tune: choosing correctly",
       "question": "Your model is wrong on your domain. Which lever do you pull?",
       "can": "Make the call with a cost and evidence argument, not a preference.",
@@ -1117,51 +1991,51 @@
       ],
       "prereqs": [
         "l2-rag",
-        "l2-your-evals"
+        "l2-your-evals",
+        "l3-sft"
       ]
     },
     {
-      "id": "l3-sft",
-      "level": 3,
-      "title": "Supervised fine-tuning: teaching a format",
-      "question": "What does fine-tuning actually teach, and what can it never teach?",
-      "can": "Build an instruction dataset and run SFT without fooling yourself.",
+      "id": "l3-datasets",
+      "level": 4,
+      "title": "Dataset engineering, where the quality actually comes from",
+      "question": "Is 10,000 mediocre examples better than 500 good ones?",
+      "can": "Build, filter, and deduplicate a training set, and defend the choices.",
       "jargon": [
-        "supervised fine-tuning",
-        "instruction tuning",
-        "chat template",
-        "loss masking",
-        "catastrophic forgetting"
+        "data curation",
+        "deduplication",
+        "synthetic data",
+        "data contamination",
+        "coverage",
+        "label noise"
       ],
       "sources": [
         {
-          "name": "Raschka, Build an LLM from Scratch, ch.7",
-          "url": "https://sebastianraschka.com/llms-from-scratch/"
+          "name": "Huyen, AI Engineering, ch.8",
+          "url": "https://github.com/chiphuyen/aie-book"
         },
         {
-          "name": "Hugging Face LLM Course, chapter 11",
-          "url": "https://huggingface.co/learn/llm-course/chapter11/1"
+          "name": "Hugging Face, FineWeb technical report",
+          "url": "https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1"
         }
       ],
       "proof": [
-        "CS336 lecture 15",
-        "Raschka ch.6 and ch.7",
-        "HF course ch.11",
-        "Labonne scientist track 4"
+        "CS336 lectures 13 and 14",
+        "Huyen ch.8",
+        "Labonne scientist track 3"
       ],
-      "exercise": "Fine-tune a small model on 200 examples of your own output format. Measure format compliance before and after.",
+      "exercise": "Deduplicate a 1000 example set with near-duplicate matching and report how much you lost.",
       "figures": [
-        "flow: pairs of prompt and answer into a training loop",
-        "grid: which tokens the loss sees"
+        "flow: raw data through filters to a training set",
+        "grid: examples kept and dropped at each filter"
       ],
       "prereqs": [
-        "l3-adapt-decision",
-        "l1-training-stages"
+        "l3-adapt-decision"
       ]
     },
     {
       "id": "l3-lora",
-      "level": 3,
+      "level": 4,
       "title": "LoRA, QLoRA & model merging: adapting weights on one GPU",
       "question": "How do people fine-tune a 7B model on a laptop-class GPU?",
       "can": "Explain low-rank updates (LoRA/QLoRA), pick rank/alpha/target modules, and merge adapted checkpoints with SLERP, TIES, or DARE.",
@@ -1201,198 +2075,12 @@
         "grid: parameters trained, full against LoRA"
       ],
       "prereqs": [
-        "l3-sft"
-      ]
-    },
-    {
-      "id": "l3-datasets",
-      "level": 3,
-      "title": "Dataset engineering, where the quality actually comes from",
-      "question": "Is 10,000 mediocre examples better than 500 good ones?",
-      "can": "Build, filter, and deduplicate a training set, and defend the choices.",
-      "jargon": [
-        "data curation",
-        "deduplication",
-        "synthetic data",
-        "data contamination",
-        "coverage",
-        "label noise"
-      ],
-      "sources": [
-        {
-          "name": "Huyen, AI Engineering, ch.8",
-          "url": "https://github.com/chiphuyen/aie-book"
-        },
-        {
-          "name": "Hugging Face, FineWeb technical report",
-          "url": "https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1"
-        }
-      ],
-      "proof": [
-        "CS336 lectures 13 and 14",
-        "Huyen ch.8",
-        "Labonne scientist track 3"
-      ],
-      "exercise": "Deduplicate a 1000 example set with near-duplicate matching and report how much you lost.",
-      "figures": [
-        "flow: raw data through filters to a training set",
-        "grid: examples kept and dropped at each filter"
-      ],
-      "prereqs": [
-        "l3-sft"
-      ]
-    },
-    {
-      "id": "l3-rlhf",
-      "level": 3,
-      "title": "RLHF: training on human preference",
-      "question": "How do you train a model on 'this answer is nicer' with no correct answer?",
-      "can": "Explain the reward model and the RL loop, and where each one leaks.",
-      "jargon": [
-        "reinforcement learning from human feedback",
-        "reward model",
-        "preference pair",
-        "policy",
-        "PPO",
-        "KL penalty"
-      ],
-      "sources": [
-        {
-          "name": "Ouyang et al., InstructGPT",
-          "url": "https://arxiv.org/abs/2203.02155"
-        },
-        {
-          "name": "Hugging Face, Illustrating RLHF",
-          "url": "https://huggingface.co/blog/rlhf"
-        }
-      ],
-      "proof": [
-        "CS336 lectures 15 to 17",
-        "Huyen ch.2",
-        "Labonne scientist track 5",
-        "HF course ch.12"
-      ],
-      "exercise": "Hand label 30 preference pairs from your own product and note how often you disagree with yourself.",
-      "figures": [
-        "flow: preferences to reward model to policy update",
-        "stack: the three models involved"
-      ],
-      "prereqs": [
-        "l3-sft"
-      ]
-    },
-    {
-      "id": "l3-dpo",
-      "level": 3,
-      "title": "DPO and the simpler descendants of RLHF",
-      "question": "Can you skip the reward model and train on preferences directly?",
-      "can": "Choose between DPO and full RL, and read a preference tuning config.",
-      "jargon": [
-        "direct preference optimisation",
-        "chosen and rejected",
-        "reference model",
-        "beta",
-        "ORPO"
-      ],
-      "sources": [
-        {
-          "name": "Rafailov et al., Direct Preference Optimization",
-          "url": "https://arxiv.org/abs/2305.18290"
-        },
-        {
-          "name": "Hugging Face TRL, DPO trainer",
-          "url": "https://huggingface.co/docs/trl/dpo_trainer"
-        }
-      ],
-      "proof": [
-        "CS336 assignment 5",
-        "Labonne scientist track 5",
-        "HF course ch.12"
-      ],
-      "exercise": "Run DPO on 200 preference pairs and check whether responses got better or just longer.",
-      "figures": [
-        "flow: RLHF pipeline against DPO pipeline",
-        "grid: what each stage costs you"
-      ],
-      "prereqs": [
-        "l3-rlhf"
-      ]
-    },
-    {
-      "id": "l3-rlvr-grpo",
-      "level": 3,
-      "title": "RLVR & GRPO: training models with verifiable rewards",
-      "question": "How did models learn to reason, backtrack, and self-correct without human-labeled step-by-step traces?",
-      "can": "Explain Group Relative Policy Optimization (GRPO) and build a verifiable reward loop on math or unit-tested code.",
-      "jargon": [
-        "RLVR",
-        "GRPO",
-        "verifiable reward",
-        "group advantage",
-        "KL penalty"
-      ],
-      "sources": [
-        {
-          "name": "DeepSeek-R1 Technical Report",
-          "url": "https://arxiv.org/abs/2501.12948"
-        },
-        {
-          "name": "Shao et al., DeepSeekMath (GRPO)",
-          "url": "https://arxiv.org/abs/2402.03300"
-        }
-      ],
-      "proof": [
-        "2025-2026 post-training standard"
-      ],
-      "exercise": "Implement the GRPO group-normalized advantage formula in 25 lines of Python over 8 candidate rollouts scored by unit tests.",
-      "figures": [
-        "flow: prompt to K rollouts to unit-test verifier to group advantage update"
-      ],
-      "prereqs": [
-        "l3-dpo"
-      ]
-    },
-    {
-      "id": "l3-reward-hacking",
-      "level": 3,
-      "title": "Reward hacking: when the metric becomes the target",
-      "question": "Why does a model with a perfect score produce useless output?",
-      "can": "Design metrics that resist gaming, and spot gaming when it starts.",
-      "jargon": [
-        "reward hacking",
-        "proxy metric",
-        "Goodhart's law",
-        "specification gaming",
-        "reward tampering"
-      ],
-      "sources": [
-        {
-          "name": "Lilian Weng, Reward Hacking in Reinforcement Learning",
-          "url": "https://lilianweng.github.io/posts/2024-11-28-reward-hacking/"
-        },
-        {
-          "name": "Amodei et al., Concrete Problems in AI Safety",
-          "url": "https://arxiv.org/abs/1606.06565"
-        }
-      ],
-      "proof": [
-        "CS336 lecture 16",
-        "Huyen ch.3",
-        "Labonne scientist track 5"
-      ],
-      "exercise": "Write a scoring function for one feature, then spend 20 minutes trying to cheat it. You will succeed.",
-      "figures": [
-        "flow: the loop with human intent missing",
-        "grid: proxy score rising while real quality falls"
-      ],
-      "prereqs": [
-        "l3-rlhf",
-        "l2-evals-method"
+        "l3-datasets"
       ]
     },
     {
       "id": "l3-distillation",
-      "level": 3,
+      "level": 4,
       "title": "Distillation and small models that punch up",
       "question": "Can a 3B model do your task as well as the frontier one?",
       "can": "Distil a big model into a small one and measure what you lost.",
@@ -1424,8 +2112,45 @@
         "grid: quality against cost for three sizes"
       ],
       "prereqs": [
-        "l3-sft",
-        "l3-datasets"
+        "l3-lora"
+      ]
+    },
+    {
+      "id": "l1-kv-cache",
+      "level": 4,
+      "title": "The KV cache, or why the second token is cheap",
+      "question": "Does the model reread your whole prompt for every new word?",
+      "can": "Explain the memory-for-compute trade that makes generation usable.",
+      "jargon": [
+        "KV cache",
+        "prefill",
+        "decode step",
+        "cache eviction",
+        "memory bandwidth"
+      ],
+      "sources": [
+        {
+          "name": "Kwon et al., PagedAttention and vLLM",
+          "url": "https://arxiv.org/abs/2309.06180"
+        },
+        {
+          "name": "Lilian Weng, Large Transformer Model Inference Optimization",
+          "url": "https://lilianweng.github.io/posts/2023-01-10-inference-optimization/"
+        }
+      ],
+      "proof": [
+        "CS336 lecture 10",
+        "Huyen ch.9",
+        "Labonne engineer track"
+      ],
+      "exercise": "Compute the KV cache size in gigabytes for a 7B model at 8k context. Then at 128k.",
+      "figures": [
+        "grid: the cache growing one column per token",
+        "flow: with cache against without"
+      ],
+      "prereqs": [
+        "l1-attention",
+        "l0-cost-latency"
       ]
     },
     {
@@ -1699,44 +2424,6 @@
       ]
     },
     {
-      "id": "l4-security",
-      "level": 4,
-      "title": "Prompt injection and the security model you do not have",
-      "question": "What happens when the document your agent reads contains instructions?",
-      "can": "Threat model an LLM feature and stop treating prompts as a boundary.",
-      "jargon": [
-        "prompt injection",
-        "indirect injection",
-        "jailbreak",
-        "data exfiltration",
-        "lethal trifecta",
-        "sandboxing"
-      ],
-      "sources": [
-        {
-          "name": "Simon Willison, prompt injection series",
-          "url": "https://simonwillison.net/series/prompt-injection/"
-        },
-        {
-          "name": "OWASP Top 10 for LLM Applications",
-          "url": "https://owasp.org/www-project-top-10-for-large-language-model-applications/"
-        }
-      ],
-      "proof": [
-        "Labonne engineer track 8",
-        "Huyen ch.5 and ch.10",
-        "Applied LLMs field guide"
-      ],
-      "exercise": "Hide an instruction in a document your own agent reads. Time how long it takes to obey.",
-      "figures": [
-        "flow: a poisoned document reaching a tool call",
-        "stack: trust boundaries that do not exist"
-      ],
-      "prereqs": [
-        "l2-agents"
-      ]
-    },
-    {
       "id": "l4-calibrated-decisions",
       "level": 4,
       "title": "Calibrated decisions: models that say how sure they are",
@@ -1817,7 +2504,51 @@
         "grid: bytes moved against flops done"
       ],
       "prereqs": [
-        "l4-batching"
+        "lm-tiny-gpt"
+      ]
+    },
+    {
+      "id": "l5-training-stability",
+      "level": 5,
+      "title": "Mixed precision, optimizers & training stability",
+      "question": "Why does a training run explode into NaN loss at step 4,000, and where does all the GPU VRAM actually go?",
+      "can": "Budget exact GPU memory (weights, gradients, optimizer states, activations), configure BF16/FP8 mixed precision, and stabilize training with AdamW/Muon, LR schedules, clipping, and uP.",
+      "jargon": [
+        "BF16 & FP8 mixed precision",
+        "activation memory accounting",
+        "AdamW vs. Muon",
+        "weight initialization",
+        "warmup / cosine / WSD schedule",
+        "gradient clipping",
+        "maximal update parameterization (uP)"
+      ],
+      "sources": [
+        {
+          "name": "Stanford CS336, Lecture 2 (PyTorch & Resource Accounting) & Lecture 11 (Stability)",
+          "url": "https://stanford-cs336.github.io/spring2025/"
+        },
+        {
+          "name": "Karpathy, Zero to Hero Parts 3–4 (Activations, Gradients & Init)",
+          "url": "https://karpathy.ai/zero-to-hero.html"
+        },
+        {
+          "name": "Raschka, Build an LLM from Scratch, Appendix D (Training Loop Bells & Whistles)",
+          "url": "https://sebastianraschka.com/llms-from-scratch/"
+        }
+      ],
+      "proof": [
+        "CS336 lectures 2 and 11",
+        "Karpathy zero to hero 3 and 4",
+        "Karpathy LLM101n ch.7 and ch.9",
+        "Raschka appendix D"
+      ],
+      "exercise": "Compute exact VRAM bytes for a 7B model in FP32 vs BF16 + AdamW, then intentionally trigger and fix a gradient-explosion spike on a tiny Transformer.",
+      "figures": [
+        "stack: VRAM breakdown (weights, gradients, AdamW states, activations)",
+        "flow: loss spike diagnosis (init, LR warmup, grad clip, precision)"
+      ],
+      "prereqs": [
+        "l5-gpu"
       ]
     },
     {
@@ -1933,7 +2664,7 @@
         "flow: budget to model size and token count"
       ],
       "prereqs": [
-        "l1-training-loop"
+        "lm-tiny-gpt"
       ]
     },
     {
@@ -1971,132 +2702,44 @@
         "grid: what each filter removes"
       ],
       "prereqs": [
-        "l3-datasets"
+        "l5-scaling-laws"
       ]
     },
     {
-      "id": "l5-moe",
+      "id": "fr-interpretability",
       "level": 5,
-      "title": "Mixture of experts: paying for part of the model",
-      "question": "How does a 400B model run at the cost of a 40B one?",
-      "can": "Explain routing, capacity, and the load balancing problem.",
+      "title": "Looking inside: interpretability",
+      "question": "Can we see what a model is 'thinking' by reading its activations?",
+      "can": "Explain features, sparse autoencoders and circuit tracing, and probe a small model's activations yourself.",
       "jargon": [
-        "mixture of experts",
-        "router",
-        "expert",
-        "sparse activation",
-        "load balancing",
-        "capacity factor"
+        "interpretability",
+        "activation",
+        "feature",
+        "sparse autoencoder",
+        "circuit",
+        "probe"
       ],
       "sources": [
         {
-          "name": "Fedus et al., Switch Transformer",
-          "url": "https://arxiv.org/abs/2101.03961"
+          "name": "Anthropic, Tracing the thoughts of a large language model",
+          "url": "https://www.anthropic.com/research/tracing-thoughts-language-model"
         },
         {
-          "name": "Hugging Face, Mixture of Experts explained",
-          "url": "https://huggingface.co/blog/moe"
+          "name": "Anthropic, Towards Monosemanticity",
+          "url": "https://transformer-circuits.pub/2023/monosemantic-features"
         }
       ],
       "proof": [
-        "CS336 lecture 4",
-        "HF MoE guide",
-        "Labonne scientist track 8"
+        "Labonne LLM course (interpretability)",
+        "Anthropic research"
       ],
-      "exercise": "Trace one token through an open MoE checkpoint and log which experts fired.",
+      "exercise": "Train a linear probe on your tiny GPT's hidden states to predict whether the next character is a vowel; acceptance: probe accuracy beats always guessing the most common class.",
       "figures": [
-        "tree: router sending tokens to two of eight experts",
-        "grid: active parameters against total"
+        "flow: hidden state → probe → yes/no",
+        "grid: one feature lighting up across sentences"
       ],
       "prereqs": [
-        "l1-transformer-block"
-      ]
-    },
-    {
-      "id": "l5-reasoning",
-      "level": 5,
-      "title": "Test time compute and reasoning models",
-      "question": "What changed when models started thinking before answering?",
-      "can": "Explain test-time compute, RLVR reasoning training, and how mechanistic interpretability (sparse autoencoders & circuits) peeks inside model reasoning.",
-      "jargon": [
-        "test time compute",
-        "chain of thought",
-        "reasoning tokens",
-        "verifier",
-        "RL with verifiable rewards",
-        "budget forcing",
-        "mechanistic interpretability (SAEs & circuit tracing)"
-      ],
-      "sources": [
-        {
-          "name": "DeepSeek-AI, DeepSeek-R1",
-          "url": "https://arxiv.org/abs/2501.12948"
-        },
-        {
-          "name": "Muennighoff et al., s1: simple test-time scaling",
-          "url": "https://arxiv.org/abs/2501.19393"
-        }
-      ],
-      "proof": [
-        "CS336 lectures 16 and 17",
-        "CS336 assignment 5",
-        "Huyen ch.2",
-        "Labonne scientist track 8",
-        "Anthropic circuit tracing"
-      ],
-      "exercise": "Run one hard task with and without reasoning mode. Compare accuracy, latency, and cost per solve.",
-      "figures": [
-        "flow: question, hidden reasoning, answer",
-        "grid: accuracy against thinking tokens"
-      ],
-      "prereqs": [
-        "l3-rlhf",
-        "l3-reward-hacking"
-      ]
-    },
-    {
-      "id": "l5-training-stability",
-      "level": 5,
-      "title": "Mixed precision, optimizers & training stability",
-      "question": "Why does a training run explode into NaN loss at step 4,000, and where does all the GPU VRAM actually go?",
-      "can": "Budget exact GPU memory (weights, gradients, optimizer states, activations), configure BF16/FP8 mixed precision, and stabilize training with AdamW/Muon, LR schedules, clipping, and uP.",
-      "jargon": [
-        "BF16 & FP8 mixed precision",
-        "activation memory accounting",
-        "AdamW vs. Muon",
-        "weight initialization",
-        "warmup / cosine / WSD schedule",
-        "gradient clipping",
-        "maximal update parameterization (uP)"
-      ],
-      "sources": [
-        {
-          "name": "Stanford CS336, Lecture 2 (PyTorch & Resource Accounting) & Lecture 11 (Stability)",
-          "url": "https://stanford-cs336.github.io/spring2025/"
-        },
-        {
-          "name": "Karpathy, Zero to Hero Parts 3–4 (Activations, Gradients & Init)",
-          "url": "https://karpathy.ai/zero-to-hero.html"
-        },
-        {
-          "name": "Raschka, Build an LLM from Scratch, Appendix D (Training Loop Bells & Whistles)",
-          "url": "https://sebastianraschka.com/llms-from-scratch/"
-        }
-      ],
-      "proof": [
-        "CS336 lectures 2 and 11",
-        "Karpathy zero to hero 3 and 4",
-        "Karpathy LLM101n ch.7 and ch.9",
-        "Raschka appendix D"
-      ],
-      "exercise": "Compute exact VRAM bytes for a 7B model in FP32 vs BF16 + AdamW, then intentionally trigger and fix a gradient-explosion spike on a tiny Transformer.",
-      "figures": [
-        "stack: VRAM breakdown (weights, gradients, AdamW states, activations)",
-        "flow: loss spike diagnosis (init, LR warmup, grad clip, precision)"
-      ],
-      "prereqs": [
-        "l5-gpu",
-        "l1-training-loop"
+        "lm-tiny-gpt"
       ]
     },
     {
@@ -2141,10 +2784,49 @@
         "grid: train and validation loss over steps"
       ],
       "prereqs": [
-        "l1-transformer-block",
-        "l1-training-loop",
+        "l5-training-stability",
         "l5-scaling-laws",
-        "l5-training-stability"
+        "l3-sft"
+      ]
+    },
+    {
+      "id": "fr-paper-of-the-month",
+      "level": 5,
+      "title": "Paper of the month: keeping up with the frontier",
+      "question": "How do you read a brand-new AI paper and decide if it matters?",
+      "can": "Read one new paper a month in three passes, explain it in five plain sentences, and reproduce one number or figure.",
+      "jargon": [
+        "arXiv",
+        "abstract",
+        "ablation",
+        "baseline",
+        "benchmark",
+        "reproduction"
+      ],
+      "sources": [
+        {
+          "name": "Hugging Face, Daily Papers",
+          "url": "https://huggingface.co/papers"
+        },
+        {
+          "name": "Raschka, Ahead of AI magazine",
+          "url": "https://magazine.sebastianraschka.com/"
+        },
+        {
+          "name": "Keshav, How to Read a Paper",
+          "url": "https://web.stanford.edu/class/ee384m/Handouts/HowtoReadPaper.pdf"
+        }
+      ],
+      "proof": [
+        "CS336 reading list",
+        "Ahead of AI"
+      ],
+      "exercise": "Pick one paper from this month, write a 5-sentence plain-English summary, and re-run or re-compute one number it reports using its released code or data; log where your number differs and why.",
+      "figures": [
+        "flow: title → abstract → figures → method → your reproduction"
+      ],
+      "prereqs": [
+        "l5-capstone"
       ]
     }
   ]
